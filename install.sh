@@ -307,6 +307,11 @@ read_env() {
   fi
   if [[ -f .env ]]; then
     value="$(grep -E "^${name}=" .env 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+    # Users often annotate ports inline (for example `S6_PORT=8080  # front end`).
+    # Leave the value intact before health/readiness probes run.
+    value="${value%%[[:space:]]#*}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
   fi
   printf '%s' "${value:-$default}"
 }
