@@ -1386,6 +1386,10 @@ async def retry_clip(job_id: str, clip_id: str) -> Job:
     if not job:
         raise _not_found("Job")
     reject_retired_script(job)
+    if manager._project_is_deleting(job.project_id):
+        raise HTTPException(409, "This project is being deleted")
+    if job.state not in {"partial", "failed"}:
+        raise HTTPException(409, "Only failed or partial jobs can retry a failed clip")
     clip = next((item for item in job.clips if item.id == clip_id), None)
     if not clip:
         raise _not_found("Clip")
@@ -1393,10 +1397,16 @@ async def retry_clip(job_id: str, clip_id: str) -> Job:
         raise HTTPException(409, "Only failed clips can be retried")
     if manager.queue.full():
         raise HTTPException(429, "The local processing queue is full. Try the clip retry again shortly.")
+    previous_job = job.model_copy(deep=True)
     clip.state, clip.error, job.state, job.stage_label = "queued", None, "queued", "Retrying one failed clip"
-    manager._reset_steps_for_retry(job)
+    preserve_voice = job.source_profile == "music" and job.music_audio_mode.value == "replace_music_keep_voice"
+    manager._reset_steps_for_retry(job, recheck_boundaries=preserve_voice)
     manager._save(job)
-    await manager.enqueue(job.id)
+    try:
+        await manager.enqueue(job.id)
+    except QueueFullError as exc:
+        manager._save(previous_job)
+        raise HTTPException(429, str(exc)) from exc
     return public_job(job)
 
 

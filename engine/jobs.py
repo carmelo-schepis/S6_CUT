@@ -3360,6 +3360,8 @@ class JobManager:
                     else:
                         self._apply_step(job, step, status="skipped", detail="Stopped by user")
         elif action == "retry-failed":
+            if job.state not in {"partial", "failed"}:
+                raise MediaError("Only failed or partial jobs can retry failed outputs")
             for clip in job.clips:
                 if clip.state == "failed":
                     clip.state, clip.error = "queued", None
