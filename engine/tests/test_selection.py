@@ -60,6 +60,18 @@ def test_style_weights_change_auditable_ranking() -> None:
     assert educational.score.total != hype.score.total
 
 
+def test_select_candidates_rejects_non_finite_duration_bounds() -> None:
+    """Persisted or derived clip bounds must not crash local planning with Pydantic errors."""
+    words = [{"text": "Hello world.", "start": 0.0, "end": 5.0, "confidence": 0.9}]
+    for minimum, maximum in (
+        (float("nan"), 30.0),
+        (10.0, float("nan")),
+        (float("inf"), 30.0),
+    ):
+        assert select_candidates(words, "funny", 2, minimum, maximum) == []
+        assert select_candidates(words, "funny", 2, minimum, maximum, strict_bounds=True) == []
+
+
 def test_speech_selection_filters_unusable_timestamps_without_mutating_input() -> None:
     """Smart clip planning calls select_candidates without strict_bounds. Whisper
     can still leave invalid timings in the cached transcript; they must not
