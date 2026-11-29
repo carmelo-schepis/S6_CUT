@@ -1,11 +1,52 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
+import uvicorn.logging
 
+from engine.access_log import RedactSignedMediaAccessLogFilter, redact_signed_url_query
 from engine.security import MediaSigner, SecretVault, confined, mask_secret, normalize_relative_posix_path, safe_filename, validate_youtube_url
+
+
+def test_access_log_redacts_signed_media_query_params() -> None:
+    line = '127.0.0.1:8001 - "GET /api/v1/files/jobs/x/clips/a.mp4?expires=1700000000&signature=AbCdEf HTTP/1.1" 200'
+    redacted = redact_signed_url_query(line)
+    assert "AbCdEf" not in redacted
+    assert "1700000000" not in redacted
+    assert "expires=[redacted]" in redacted
+    assert "signature=[redacted]" in redacted
+
+
+def test_access_log_filter_preserves_uvicorn_formatter_args() -> None:
+    record = logging.LogRecord(
+        name="uvicorn.access",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg='%s - "%s %s HTTP/%s" %d',
+        args=(
+            "127.0.0.1:8001",
+            "GET",
+            "/api/v1/files/jobs/x/clips/a.mp4?expires=1700000000&signature=AbCdEf",
+            "1.1",
+            200,
+        ),
+        exc_info=None,
+    )
+    assert RedactSignedMediaAccessLogFilter().filter(record)
+    formatter = uvicorn.logging.AccessFormatter(
+        '%(levelname)s: %(client_addr)s - "%(request_line)s" %(status_code)s',
+        use_colors=False,
+    )
+    formatted = formatter.format(record)
+    assert "AbCdEf" not in formatted
+    assert "1700000000" not in formatted
+    assert "expires=[redacted]" in formatted
+    assert "signature=[redacted]" in formatted
+    assert "200" in formatted
 
 
 def test_paths_and_filenames_are_confined(tmp_path) -> None:

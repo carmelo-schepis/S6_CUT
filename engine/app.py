@@ -26,6 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import __version__
+from .access_log import install_uvicorn_access_log_redaction
 from .config import settings
 from .database import Database, MAX_FOLDER_DEPTH, MetadataGenerationClaimError, UNSORTED_FOLDER_ID
 from .jobs import JobManager, ProjectDeletingError, QueueFullError, RetiredScriptJobError, SwitchFastError, can_retry_import, job_provider_name, resolve_batch_target, uses_fast_pipeline
@@ -92,6 +93,8 @@ title_backfill = TitleBackfill(db, profiles, lambda job, private: manager._save(
 video_downloads = VideoDownloadManager(settings, signer)
 creation_times: defaultdict[str, deque[float]] = defaultdict(deque)
 
+
+install_uvicorn_access_log_redaction()
 
 logger = logging.getLogger(__name__)
 
