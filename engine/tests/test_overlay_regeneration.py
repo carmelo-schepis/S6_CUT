@@ -176,3 +176,104 @@ def test_source_only_render_prefers_saved_reviewed_caption_words(tmp_path: Path)
 
     assert words == [{"text": "Edited caption", "start": 12.5, "end": 13.25}]
     assert _reviewed_caption_words_for_clip(private, clip) == [{"text": "Edited caption", "start": 0.5, "end": 1.25}]
+
+
+def test_source_only_rerender_rolls_back_project_and_fails_job_on_queue_full_race(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+
+    from engine import app as app_module
+    from engine.jobs import JobManager, QueueFullError
+    from engine.library import LibraryRules
+    from engine.models import Project
+    from engine.providers import ProfileService
+    from engine.security import SecretVault
+
+    test_settings = replace(app_module.settings, data_path=tmp_path)
+    db = Database(tmp_path / "s6-cut.sqlite3")
+    profiles = ProfileService(db, SecretVault(tmp_path / "secrets" / "instance.key"))
+    manager = JobManager(db, LibraryRules(db, tmp_path / "library"), profiles, test_settings)
+    monkeypatch.setattr(app_module, "db", db)
+    monkeypatch.setattr(app_module, "manager", manager)
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video-bytes")
+    clip = Clip(
+        id="clip-1", index=1, state="complete", start=0.0, end=10.0, duration=10.0,
+        opening_line="Completed clip", output_name="01-cut.mp4",
+        library_asset_id="asset-1", blob_id="blob-1",
+    )
+    project = Project(
+        id="proj-rerender", name="Rerender Test", mode="clip", style="educational",
+        state="complete", source_name="source.mp4", source_kind="upload",
+        requested_count=1, latest_job_id="job-orig",
+    )
+    job = Job(
+        id="job-orig", project_id=project.id, mode="clip", processing_mode="fast",
+        state="complete", stage="complete", stage_label="Complete", progress=100,
+        style="educational", clips=[clip], steps=manager._fast_steps(),
+    )
+    db.save_project(project)
+    db.save_job(job, {"source_path": str(source), "aspect_ratio": "9:16"})
+
+    async def fail_enqueue(_job_id: str, *, tolerate_full: bool = False) -> None:
+        raise QueueFullError("The local render queue is full.")
+
+    monkeypatch.setattr(manager, "enqueue", fail_enqueue)
+
+    client = TestClient(app_module.app)
+    response = client.post("/api/v1/jobs/job-orig/source-only-rerender", json={"clipIds": ["clip-1"]})
+    assert response.status_code == 429, response.text
+
+    stored_project = db.get_project("proj-rerender")
+    assert stored_project is not None
+    assert stored_project.latest_job_id == "job-orig"
+    assert stored_project.state == "complete"
+    assert [item.id for item in db.list_jobs() if item.state == "queued"] == []
+
+
+def test_source_only_rerender_rejects_deleting_project(monkeypatch, tmp_path: Path) -> None:
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+
+    from engine import app as app_module
+    from engine.jobs import JobManager
+    from engine.library import LibraryRules
+    from engine.models import Project
+    from engine.providers import ProfileService
+    from engine.security import SecretVault
+
+    test_settings = replace(app_module.settings, data_path=tmp_path)
+    db = Database(tmp_path / "s6-cut.sqlite3")
+    profiles = ProfileService(db, SecretVault(tmp_path / "secrets" / "instance.key"))
+    manager = JobManager(db, LibraryRules(db, tmp_path / "library"), profiles, test_settings)
+    monkeypatch.setattr(app_module, "db", db)
+    monkeypatch.setattr(app_module, "manager", manager)
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video-bytes")
+    clip = Clip(
+        id="clip-1", index=1, state="complete", start=0.0, end=10.0, duration=10.0,
+        opening_line="Completed clip", output_name="01-cut.mp4",
+        library_asset_id="asset-1", blob_id="blob-1",
+    )
+    project = Project(
+        id="proj-del", name="Deleting Test", mode="clip", style="educational",
+        state="complete", source_name="source.mp4", source_kind="upload",
+        requested_count=1, latest_job_id="job-del",
+    )
+    job = Job(
+        id="job-del", project_id=project.id, mode="clip", processing_mode="fast",
+        state="complete", stage="complete", stage_label="Complete", progress=100,
+        style="educational", clips=[clip], steps=manager._fast_steps(),
+    )
+    db.save_project(project)
+    db.save_job(job, {"source_path": str(source), "aspect_ratio": "9:16"})
+    manager._deleting_projects.add(project.id)
+
+    client = TestClient(app_module.app)
+    response = client.post("/api/v1/jobs/job-del/source-only-rerender", json={"clipIds": ["clip-1"]})
+    assert response.status_code == 409, response.text
+    assert [item.id for item in db.list_jobs()] == ["job-del"]

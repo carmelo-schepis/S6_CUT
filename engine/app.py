@@ -1259,15 +1259,26 @@ async def source_only_rerender(job_id: str, value: SourceOnlyRegenerationRequest
     reject_retired_script(job)
     if manager.queue.full():
         raise HTTPException(429, "The local render queue is full")
+    previous_project = db.get_project(job.project_id)
+    regenerated: Job | None = None
     try:
         regenerated = manager.create_source_only_rerender(job, value.clip_ids)
         await manager.enqueue(regenerated.id)
         return public_job(regenerated)
     except KeyError as exc:
         raise _not_found("Clip") from exc
-    except ValueError as exc:
+    except (ProjectDeletingError, ValueError) as exc:
         raise HTTPException(409, str(exc)) from exc
     except QueueFullError as exc:
+        if regenerated is not None:
+            regenerated.state, regenerated.stage, regenerated.stage_label, regenerated.error = "failed", "queue", "Queue full", str(exc)
+            manager._save(regenerated)
+            current_project = db.get_project(job.project_id)
+            if current_project and previous_project and current_project.latest_job_id == regenerated.id:
+                current_project.latest_job_id = previous_project.latest_job_id
+                current_project.state = previous_project.state
+                current_project.updated_at = now_iso()
+                db.save_project(current_project)
         raise HTTPException(429, str(exc)) from exc
 
 

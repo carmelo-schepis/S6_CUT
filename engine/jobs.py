@@ -2442,6 +2442,9 @@ class JobManager:
 
     def create_source_only_rerender(self, job: Job, clip_ids: list[str]) -> Job:
         """Queue an immutable new job using the saved source and selected clip ranges."""
+        with self._deletion_lock:
+            if job.project_id in self._deleting_projects:
+                raise ProjectDeletingError("This project is being deleted")
         if job.mode != "clip":
             raise ValueError("Source-only regeneration is available for Clip jobs")
         if job.state not in {"complete", "partial", "failed", "cancelled_kept"}:
