@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import math
 import re
 import shutil
 import subprocess
@@ -368,6 +370,48 @@ def test_probe_preserves_existing_keys(settings: Settings, tmp_path: Path) -> No
     meta = probe(src, settings)
     for key in ("duration", "width", "height", "video_codec", "audio", "audio_codec"):
         assert key in meta, f"Missing existing key: {key}"
+
+
+@pytest.mark.parametrize("duration", [math.nan, math.inf, -math.inf])
+def test_probe_rejects_non_finite_duration(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path, duration: float,
+) -> None:
+    source = tmp_path / "broken.mp4"
+    source.write_bytes(b"not a real stream")
+    payload = {
+        "format": {"duration": duration},
+        "streams": [
+            {"codec_type": "video", "width": 320, "height": 180, "avg_frame_rate": "30/1"},
+        ],
+    }
+
+    def fake_run(command, *, timeout):
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(payload), stderr="")
+
+    monkeypatch.setattr(media_module, "run", fake_run)
+
+    with pytest.raises(MediaError, match="finite, positive duration"):
+        probe(source, settings)
+
+
+@pytest.mark.parametrize("duration", [math.nan, math.inf, -math.inf])
+def test_probe_audio_rejects_non_finite_duration(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path, duration: float,
+) -> None:
+    source = tmp_path / "broken.mp3"
+    source.write_bytes(b"not audio")
+    payload = {
+        "format": {"duration": duration},
+        "streams": [{"codec_type": "audio", "codec_name": "mp3"}],
+    }
+
+    def fake_run(command, *, timeout):
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(payload), stderr="")
+
+    monkeypatch.setattr(media_module, "run", fake_run)
+
+    with pytest.raises(MediaError, match="finite, positive duration"):
+        media_module.probe_audio(source, settings)
 
 
 # ---------------------------------------------------------------------------
