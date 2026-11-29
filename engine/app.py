@@ -259,7 +259,7 @@ def public_job(job: Job, *, include_caption_downloads: bool = True) -> Job:
             clip_dir_state.append((settings.data_path / "jobs" / job.id / "clips").is_dir())
         return clip_dir_state[0]
 
-    result.queue_position = manager.queue_position(job.id) if job.state == "queued" else None
+    result.queue_position = manager.queue_position(job.id)
     result.cancellation_available = job.state in {"queued", "active", "paused", "recovered"}
     if result.queue_position:
         result.blocker_summary = f"Waiting for one of {settings.job_workers} configured worker(s)"

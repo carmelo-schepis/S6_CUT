@@ -8,10 +8,25 @@ import pytest
 from fastapi.testclient import TestClient
 
 from engine.app import _project_name, app, db, settings, signer
-from engine.models import Asset, AssetUpdate
+from engine.models import Asset, AssetUpdate, Job
 
 
 client = TestClient(app)
+
+
+def test_public_job_reports_queue_position_when_recovered_job_is_enqueued(monkeypatch) -> None:
+    """After an engine restart, recovered jobs are re-queued but were not `queued` state."""
+    from engine import app as app_module
+
+    job = Job(
+        id="job-recovered-queue", project_id="project-recovered", mode="clip", state="recovered",
+        stage="queued", stage_label="Recovered after engine restart", progress=0, style="educational",
+        steps=[],
+    )
+    monkeypatch.setattr(app_module.manager, "queue_position", lambda job_id: 2 if job_id == job.id else None)
+    public = app_module.public_job(job)
+    assert public.queue_position == 2
+    assert public.blocker_summary == f"Waiting for one of {app_module.settings.job_workers} configured worker(s)"
 
 
 def test_asset_star_update_is_optional_boolean_and_rejects_null() -> None:
