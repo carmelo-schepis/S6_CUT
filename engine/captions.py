@@ -120,7 +120,16 @@ def qa_cues(cues: list[dict[str, Any]], duration: float, *, aspect: str = "9:16"
             add("end_beyond_duration", "error", "Caption end exceeds clip duration.")
         if isinstance(start, (int, float)) and start < previous_end:
             add("overlap", "error", "Caption cues must not overlap.")
-        if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end > start:
+        valid_timing = (
+            isinstance(start, (int, float))
+            and math.isfinite(start)
+            and start >= 0
+            and isinstance(end, (int, float))
+            and math.isfinite(end)
+            and end > start
+            and end <= duration
+        )
+        if valid_timing:
             span = end - start
             if span < _MIN_DURATION: add("too_short", "warning", "Caption cue is unusually short.")
             if span > _MAX_DURATION: add("too_long", "warning", "Caption cue is unusually long.")
