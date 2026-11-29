@@ -301,13 +301,11 @@ read_env() {
   local name="$1" default="$2" value=""
   # Compose gives exported variables precedence over the .env file.
   value="${!name:-}"
-  if [[ -n "$value" ]]; then
-    printf '%s' "$value"
-    return
-  fi
-  if [[ -f .env ]]; then
+  if [[ -z "$value" && -f .env ]]; then
     value="$(grep -E "^${name}=" .env 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
   fi
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
   printf '%s' "${value:-$default}"
 }
 
