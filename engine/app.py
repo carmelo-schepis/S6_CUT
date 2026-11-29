@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any, AsyncIterator, Literal
+from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -126,6 +127,55 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="S6_cut Media Engine", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+
+_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
+
+
+def _is_allowed_origin(origin: str, request: Request) -> bool:
+    normalized = origin.strip().rstrip("/")
+    if not normalized:
+        return False
+    allowed = {item.strip().rstrip("/").casefold() for item in settings.allowed_origins if item.strip()}
+    if normalized.casefold() in allowed:
+        return True
+    try:
+        parsed = urlsplit(normalized)
+    except ValueError:
+        return False
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        return False
+    host_header = request.headers.get("host", "").strip()
+    if not host_header:
+        return False
+    try:
+        request_host = urlsplit(f"http://{host_header}").hostname
+    except ValueError:
+        return False
+    return bool(request_host and parsed.hostname.casefold() == request_host.casefold())
+
+
+@app.middleware("http")
+async def _enforce_state_changing_origin(request: Request, call_next):
+    if request.method in _STATE_CHANGING_METHODS:
+        origin = request.headers.get("origin")
+        if origin is not None:
+            if not _is_allowed_origin(origin, request):
+                return JSONResponse(status_code=403, content={"detail": "Origin is not allowed"})
+        else:
+            fetch_site = (request.headers.get("sec-fetch-site") or "").strip().casefold()
+            if fetch_site == "cross-site":
+                return JSONResponse(status_code=403, content={"detail": "Cross-site request is not allowed"})
+    return await call_next(request)
+
+
 app.add_middleware(CORSMiddleware, allow_origins=list(settings.allowed_origins), allow_credentials=False, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type"])
 
 

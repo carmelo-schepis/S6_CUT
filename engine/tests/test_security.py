@@ -107,3 +107,63 @@ def test_secrets_encrypt_mask_and_signed_links_expire(tmp_path, monkeypatch) -> 
     expires, signature = signer.sign("jobs/one/clips/a.mp4")
     assert signer.verify("jobs/one/clips/a.mp4", expires, signature)
     assert not signer.verify("jobs/two/clips/a.mp4", expires, signature)
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "https://untrusted.example", "Host": "127.0.0.1:8080"},
+        {"Origin": "null", "Host": "127.0.0.1:8080"},
+        {"Origin": "http://127.0.0.1.untrusted.example", "Host": "127.0.0.1:8080"},
+        {"Sec-Fetch-Site": "cross-site", "Host": "127.0.0.1:8080"},
+    ],
+)
+def test_state_changing_requests_reject_disallowed_cross_origin(headers: dict[str, str]) -> None:
+    from fastapi.testclient import TestClient
+    from engine.app import app
+
+    client = TestClient(app)
+    response = client.post("/api/v1/storage/cleanup", headers=headers)
+    assert response.status_code == 403
+
+
+def test_state_changing_multipart_request_rejects_disallowed_origin() -> None:
+    from fastapi.testclient import TestClient
+    from engine.app import app
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/v1/jobs/clip",
+        data={"url": "https://www.youtube.com/watch?v=8xEuFQz4E4A"},
+        headers={"Origin": "https://untrusted.example", "Host": "127.0.0.1:8080"},
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "http://127.0.0.1:8080", "Host": "127.0.0.1"},
+        {"Origin": "http://127.0.0.1:8080", "Host": "127.0.0.1:8080"},
+        {"Origin": "http://127.0.0.1:5173", "Host": "127.0.0.1:8001", "Sec-Fetch-Site": "cross-site"},
+        {"Origin": "http://localhost:5173", "Host": "127.0.0.1:8001", "Sec-Fetch-Site": "cross-site"},
+        {"Host": "127.0.0.1:8080"},
+    ],
+)
+def test_state_changing_requests_allow_same_origin_configured_and_direct_clients(headers: dict[str, str]) -> None:
+    from fastapi.testclient import TestClient
+    from engine.app import app
+
+    client = TestClient(app)
+    response = client.post("/api/v1/storage/cleanup", headers=headers)
+    assert response.status_code == 200
+
+
+def test_safe_get_requests_are_not_blocked_by_origin_guard() -> None:
+    from fastapi.testclient import TestClient
+    from engine.app import app
+
+    client = TestClient(app)
+    response = client.get("/api/health", headers={"Origin": "https://untrusted.example", "Host": "127.0.0.1:8080"})
+    assert response.status_code == 200
+
