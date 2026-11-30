@@ -30,7 +30,7 @@ from .config import settings
 from .database import Database, MAX_FOLDER_DEPTH, MetadataGenerationClaimError, UNSORTED_FOLDER_ID
 from .jobs import JobManager, ProjectDeletingError, QueueFullError, RetiredScriptJobError, SwitchFastError, can_retry_import, job_provider_name, resolve_batch_target, uses_fast_pipeline
 from .library import LibraryRules
-from .media import _SUBTITLE_PRESETS, MUSIC_TRANSCRIPTION_PROFILE_VERSION, WHISPER_LANGUAGE_CODES, MediaError, available, caption_font_mismatches, probe, probe_audio, validate_audio_track, validate_video_upload
+from .media import _SUBTITLE_PRESETS, ALLOWED_VIDEO_SUFFIXES, IMAGE_SUFFIXES, MUSIC_TRANSCRIPTION_PROFILE_VERSION, WHISPER_LANGUAGE_CODES, MediaError, available, caption_font_mismatches, probe, probe_audio, validate_audio_track, validate_video_upload
 from .models import (
     Asset, AssetDelete, AssetDeleteResult, AssetMove, AssetOrigin, AssetUpdate, AssetPage, CaptionCue, CaptionDownload, CaptionReviewInput, Clip, FolderCreate, FolderMove, FolderUpdate, Health, Job, LibraryPurgeInput, LibraryPurgeResult, SourceOnlyRegenerationRequest,
     LibraryFolder, MatchExplanation, MobileClip, MobileDownload, MobileJob, MobileOverview, RecentClipsPage, ContentFormat, ProcessingMode, ProfileInput, Project, ProjectFolderUpdate,
@@ -1786,6 +1786,11 @@ async def delete_library_assets(value: AssetDelete) -> AssetDeleteResult:
 
 _BLOCKED_LIBRARY_MEDIA_SUBTYPES = {"svg+xml", "svg", "xml", "xhtml+xml", "html"}
 _BLOCKED_LIBRARY_SUFFIXES = {".svg", ".svgz", ".html", ".htm", ".xhtml", ".xml"}
+_ALLOWED_LIBRARY_SUFFIXES_BY_KIND = {
+    "image": IMAGE_SUFFIXES | {".gif", ".avif"},
+    "video": ALLOWED_VIDEO_SUFFIXES,
+    "audio": {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"},
+}
 
 
 def _normalized_media_type(value: str | None) -> str:
@@ -1800,6 +1805,15 @@ def _is_safe_library_media_type(media_type: str | None) -> bool:
     if not subtype or subtype in _BLOCKED_LIBRARY_MEDIA_SUBTYPES:
         return False
     return "+xml" not in subtype and "svg" not in subtype and "html" not in subtype and "script" not in subtype
+
+
+def _is_allowed_library_suffix(media_type: str | None, filename: str) -> bool:
+    normalized = _normalized_media_type(media_type)
+    if "/" not in normalized:
+        return False
+    kind = normalized.split("/", 1)[0]
+    allowed = _ALLOWED_LIBRARY_SUFFIXES_BY_KIND.get(kind)
+    return bool(allowed and Path(filename).suffix.casefold() in allowed)
 
 
 @app.post("/api/v1/library/assets", response_model=Asset)
@@ -1819,7 +1833,7 @@ async def create_asset(
         raise HTTPException(409, "Archived folders cannot receive new assets")
     name = safe_filename(file.filename or "asset", "asset")
     media_type = _normalized_media_type(file.content_type)
-    if not _is_safe_library_media_type(media_type) or Path(name).suffix.casefold() in _BLOCKED_LIBRARY_SUFFIXES:
+    if not _is_safe_library_media_type(media_type) or not _is_allowed_library_suffix(media_type, name):
         raise HTTPException(415, "Library files must be a supported raster image, video, or audio asset")
     asset_id = str(uuid.uuid4())
     directory = settings.data_path / "temp" / "library-imports" / asset_id

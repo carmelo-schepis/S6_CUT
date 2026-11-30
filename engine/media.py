@@ -3018,10 +3018,13 @@ def write_music_ass(
 
 def _overlay_inputs(command: list[str], overlays: list[tuple[Path, float, float]]) -> None:
     for path, _, _ in overlays:
-        if path.suffix.casefold() in IMAGE_SUFFIXES:
+        suffix = path.suffix.casefold()
+        if suffix in IMAGE_SUFFIXES:
             command.extend(["-loop", "1", "-framerate", "30", "-i", str(path)])
-        else:
+        elif suffix in ALLOWED_VIDEO_SUFFIXES:
             command.extend(["-stream_loop", "-1", "-i", str(path)])
+        else:
+            raise MediaError("Unsupported overlay media type")
 
 
 def _source_layout_filter(src_width: int, src_height: int, target_width: int, target_height: int, *, centered_partial_fill: bool = False, sample_aspect_ratio: float = 1.0) -> str:
