@@ -13,6 +13,18 @@ def asset(asset_id: str, title: str, policy: str, triggers: list[str], *, negati
     return Asset(id=asset_id, title=title, media_type="image/png", filename="asset.png", tags=[], triggers=triggers, negative_triggers=negative or [], policy=policy, active_until=active_until, licence="User supplied", content_hash=asset_id * 8)
 
 
+@pytest.mark.parametrize("query", [r"raw\cut", '"demo"', "tail\\", "100%_raw", "café", "🎬"])
+def test_asset_page_search_matches_literal_text(tmp_path, query):
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("match", 'Launch 100%_raw\\cut "demo" café 🎬 tail\\', "neutral", []))
+    db.save_asset(asset("other", "Launch 100xxraw/cut demo cafe", "neutral", []))
+
+    items, has_more = db.list_assets_page(search=query, page_size=1)
+
+    assert [item.id for item in items] == ["match"]
+    assert has_more is False
+
+
 def test_required_prefer_never_and_negative_rules_are_explainable(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     db.save_asset(asset("a", "Beatles poster", "prefer", ["The Beatles"]))

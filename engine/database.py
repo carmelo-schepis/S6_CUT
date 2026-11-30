@@ -1081,7 +1081,9 @@ class Database:
                 clauses.append("(lower(json_extract(payload, '$.mediaType'))=? OR lower(json_extract(payload, '$.mediaType')) LIKE ? ESCAPE '\\')")
                 values.extend((normalized_type, f"{escaped_type}/%"))
         if search:
-            needle = search.casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            # Match the JSON string representation before escaping SQL LIKE metacharacters.
+            needle = json.dumps(search.casefold(), ensure_ascii=False)[1:-1]
+            needle = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             clauses.append("lower(payload) LIKE ? ESCAPE '\\'")
             values.append(f"%{needle}%")
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
