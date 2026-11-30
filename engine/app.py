@@ -1002,19 +1002,23 @@ async def update_youtube_metadata(job_id: str, clip_id: str, value: YouTubeMetad
     if clip.library_asset_id is None:
         raise HTTPException(409, "This completed clip has no linked Library asset")
     linked = db.get_asset(clip.library_asset_id)
+    if linked is None:
+        raise HTTPException(409, "This completed clip has no linked Library asset")
     title, description = value.title, value.description
-    if linked and title == (clip.title or "") and linked.title != title:
+    if title == (clip.title or "") and linked.title != title:
         # The Workspace draft was seeded from an older clip title (legacy data
         # where only the Library copy was edited); an unchanged field must not
         # revert the Library title.
         title = linked.title
-    if linked and description == (clip.youtube_description or "") and linked.description and linked.description[:500] != description:
+    if description == (clip.youtube_description or "") and linked.description and linked.description[:500] != description:
         description = linked.description[:500]
     try:
         asset, saved_job, _ = db.update_generated_clip_metadata(
             clip.library_asset_id, title, description, value.revision,
-            title_source="user" if linked is None or title != linked.title else None,
+            title_source="user" if title != linked.title else None,
         )
+    except KeyError as exc:
+        raise HTTPException(409, "This completed clip has no linked Library asset") from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     private = db.get_job_private(job_id)
@@ -1086,6 +1090,8 @@ async def generate_youtube_metadata(job_id: str, clip_id: str, regenerate: bool 
             raise HTTPException(409, "Metadata generation is already in flight; wait for its result before retrying")
     if clip.youtube_metadata_status == "generated" and not regenerate:
         return public_job(job)
+    if clip.library_asset_id is None or db.get_asset(clip.library_asset_id) is None:
+        raise HTTPException(409, "The completed clip has no linked Library asset")
     # Existing clips are handled only through this explicit action. Require the
     # actual saved transcript excerpt; never infer clip content from the source title.
     excerpt = (clip.transcript_excerpt or "").strip()[:1600]
@@ -1096,8 +1102,6 @@ async def generate_youtube_metadata(job_id: str, clip_id: str, regenerate: bool 
         manager._save(job, private)
         raise HTTPException(422, "This clip has insufficient saved transcript context for metadata generation")
     if job.execution_policy == "engine_only" or private.get("execution_policy") == "engine_only":
-        if clip.library_asset_id is None:
-            raise HTTPException(409, "The completed clip has no linked Library asset")
         try:
             _, saved_job, updated_clip = db.update_generated_clip_metadata(
                 clip.library_asset_id, clip.title or f"Clip {clip.index}",
@@ -1105,6 +1109,8 @@ async def generate_youtube_metadata(job_id: str, clip_id: str, regenerate: bool 
                 metadata_status="fallback", metadata_reason="Transcript based local metadata",
                 title_source=clip.title_source or "auto",
             )
+        except KeyError as exc:
+            raise HTTPException(409, "The completed clip has no linked Library asset") from exc
         except ValueError as exc:
             raise HTTPException(409, "Metadata changed before the local suggestion could be applied") from exc
         local_private = db.get_job_private(job_id)
@@ -1164,6 +1170,8 @@ async def generate_youtube_metadata(job_id: str, clip_id: str, regenerate: bool 
             raise HTTPException(409, "The completed clip has no linked Library asset")
         try:
             asset, saved_job, updated_clip = db.update_generated_clip_metadata(clip.library_asset_id, cached["title"], cached["description"], clip.youtube_metadata_revision, title_source="ai")
+        except KeyError as exc:
+            raise HTTPException(409, "The completed clip has no linked Library asset") from exc
         except ValueError as exc:
             raise HTTPException(409, "Metadata changed before the cached suggestion could be applied") from exc
         updated_clip.youtube_metadata_status = "generated"
@@ -1229,11 +1237,14 @@ async def generate_youtube_metadata(job_id: str, clip_id: str, regenerate: bool 
         generated_at = now_iso()
         cost_usd = float(actual)
         cost_kind = "actual" if has_actual_cost else "estimated"
-        asset, saved_job, updated_clip = db.update_generated_clip_metadata(
-            latest_clip.library_asset_id, metadata.title, metadata.description, snapshot_revision,
-            model_id=model_id, generated_at=generated_at, input_tokens=input_tokens,
-            output_tokens=output_tokens, cost_usd=cost_usd, cost_kind=cost_kind, title_source="ai",
-        )
+        try:
+            asset, saved_job, updated_clip = db.update_generated_clip_metadata(
+                latest_clip.library_asset_id, metadata.title, metadata.description, snapshot_revision,
+                model_id=model_id, generated_at=generated_at, input_tokens=input_tokens,
+                output_tokens=output_tokens, cost_usd=cost_usd, cost_kind=cost_kind, title_source="ai",
+            )
+        except KeyError as exc:
+            raise HTTPException(409, "The completed clip has no linked Library asset") from exc
         saved_job.clips = [updated_clip if item.id == clip_id else item for item in saved_job.clips]
         if isinstance(metadata_cache, dict):
             metadata_cache[cache_key] = {"title": metadata.title, "description": metadata.description, "generated_at": updated_clip.youtube_metadata_generated_at, "cost_usd": updated_clip.youtube_metadata_cost_usd, "cost_kind": updated_clip.youtube_metadata_cost_kind, "model": model_id}

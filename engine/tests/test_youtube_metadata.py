@@ -350,3 +350,48 @@ def test_engine_only_workspace_metadata_action_never_calls_provider(monkeypatch,
         assert app_module.db.get_asset(saved.library_asset_id).description == saved.youtube_description
     finally:
         app_module.db.delete_project(job.project_id)
+
+
+def test_metadata_endpoints_return_409_and_skip_provider_when_linked_asset_was_deleted(monkeypatch):
+    job = _completed_job()
+    asset_id = f"deleted-asset-{uuid.uuid4().hex}"
+    job.clips[0].library_asset_id = asset_id
+    job.youtube_metadata_model_id = "cheap/model"
+    _persist_job(job)
+    app_module.db.delete_asset(asset_id)
+
+    provider_calls = []
+
+    async def fake_models(*, ollama=False):
+        return [OpenRouterModel(
+            id="cheap/model", name="Cheap",
+            pricing={"prompt": "0.00000005", "completion": "0.0000002"},
+            supported_parameters=["response_format"],
+        )]
+
+    async def fake_openrouter_json(*args, **kwargs):
+        provider_calls.append("called")
+        return {"clip_id": job.clips[0].id, "title": "Should not run", "description": "Desc"}, {"prompt_tokens": 10, "completion_tokens": 10, "cost": 0.00001}
+
+    monkeypatch.setattr(app_module.profiles, "openrouter_models", fake_models)
+    monkeypatch.setattr(app_module.profiles, "openrouter_json", fake_openrouter_json)
+
+    no_raise_client = TestClient(app_module.app, raise_server_exceptions=False)
+    path = f"/api/v1/jobs/{job.id}/clips/{job.clips[0].id}/youtube-metadata"
+    try:
+        put_response = no_raise_client.put(path, json={"revision": 0, "title": "Edited title", "description": "Edited"})
+        assert put_response.status_code == 409, put_response.text
+
+        post_provider = no_raise_client.post(path, json={"regenerate": True})
+        assert post_provider.status_code == 409, post_provider.text
+        assert provider_calls == []
+        assert app_module.db.get_job_private(job.id).get("youtube_metadata_generation_calls", 0) == 0
+
+        saved_job = app_module.db.get_job(job.id)
+        saved_job.execution_policy = "engine_only"
+        app_module.db.save_job(saved_job)
+        post_local = no_raise_client.post(path, json={"regenerate": True})
+        assert post_local.status_code == 409, post_local.text
+    finally:
+        app_module.db.delete_project(job.project_id)
+
