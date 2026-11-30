@@ -881,6 +881,20 @@ def test_tolerate_full_enqueue_waits_for_capacity_instead_of_dropping(tmp_path: 
     assert "recovered-job" in test_manager._pending_order
 
 
+def test_editor_trim_reconciles_open_end_bounds_for_smart_shorts(tmp_path: Path) -> None:
+    _, manager = _cluster(tmp_path)
+    job = Job(
+        id="shorts-smart-trim", project_id="shorts-project", mode="clip", state="queued",
+        stage="queued", stage_label="Queued", progress=0, style="educational", processing_mode="smart",
+        clips=[Clip(id="clip-1", index=1, state="queued", start=0.0, end=0.1, duration=0.1, opening_line="Shorts Editor cut")],
+    )
+    private = {"trim_start": 2.0, "trim_end": None, "source_metadata": {"duration": 30.0, "width": 1080, "height": 1920, "audio": True}}
+    manager._apply_editor_trim_clips(job, private, private["source_metadata"])
+    assert job.clips[0].start == 2.0
+    assert job.clips[0].end == 30.0
+    assert job.clips[0].duration == 28.0
+
+
 def test_switch_fast_queue_full_leaves_original_untouched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     test_db, test_manager = _cluster(tmp_path)
     source = tmp_path / "queue-source.mp4"

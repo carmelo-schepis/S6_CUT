@@ -421,6 +421,44 @@ def test_shorts_editor_caption_request_uses_smart_pipeline(monkeypatch) -> None:
     assert saved["private"]["subscribe_animation"] == {"version": 1, "enabled": True, "short_form_lead_seconds": 10}
 
 
+def test_shorts_open_end_trim_uses_source_duration_for_smart_jobs(monkeypatch, tmp_path: Path) -> None:
+    from engine import app as app_module
+    from engine.models import Asset
+
+    saved: dict[str, object] = {}
+    source = tmp_path / "library-source.mp4"
+    asset = Asset(id="open-end-source", title="Source", filename="source.mp4", media_type="video/mp4", content_hash="b" * 64)
+    monkeypatch.setattr(app_module.db, "get_asset", lambda asset_id: asset if asset_id == asset.id else None)
+    monkeypatch.setattr(app_module.db, "blob_relative_path", lambda _: "blobs/sha256/bb/source.mp4")
+    monkeypatch.setattr(app_module, "confined", lambda *_: source)
+    monkeypatch.setattr(app_module, "probe", lambda *_: {"duration": 42.5, "width": 1080, "height": 1920, "audio": True})
+    monkeypatch.setattr(app_module.db, "save_project", lambda project: saved.update(project=project))
+    monkeypatch.setattr(app_module.db, "save_job", lambda job, private=None: saved.update(job=job, private=private))
+
+    async def enqueue(_: str) -> None:
+        return None
+
+    monkeypatch.setattr(app_module.manager, "enqueue", enqueue)
+    folder = app_module.db.list_folders()[0]
+    response = client.post(
+        "/api/v1/jobs/shorts",
+        json={
+            "assetId": asset.id,
+            "start": 3,
+            "aspectRatio": "9:16",
+            "libraryFolderId": folder.id,
+            "burnSubtitles": True,
+        },
+    )
+    assert response.status_code == 202, response.text
+    clip = response.json()["job"]["clips"][0]
+    assert clip["start"] == 3
+    assert clip["end"] == pytest.approx(42.5)
+    assert clip["duration"] == pytest.approx(39.5)
+    assert saved["private"]["trim_end"] is None
+    assert saved["private"]["max_duration"] == pytest.approx(39.5)
+
+
 def test_shorts_library_request_persists_animation_configuration(monkeypatch, tmp_path: Path) -> None:
     from engine import app as app_module
     from engine.models import Asset

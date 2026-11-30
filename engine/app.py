@@ -705,7 +705,15 @@ async def _queue_shorts_job(
         raise _not_found("Library folder")
     if selected_folder.archived:
         raise HTTPException(409, "Archived folders cannot receive new projects")
-    source_duration = float(source_metadata["duration"]) if source_metadata else None
+    source_duration = None
+    if source_metadata and source_metadata.get("duration") is not None:
+        try:
+            parsed_duration = float(source_metadata["duration"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, "Source duration must be a finite positive number") from exc
+        if not math.isfinite(parsed_duration) or parsed_duration <= 0:
+            raise HTTPException(422, "Source duration must be a finite positive number")
+        source_duration = parsed_duration
     _validate_shorts_trim(start, end, source_duration)
     output_duration = (end if end is not None else source_duration) - start if (end is not None or source_duration is not None) else None
     for overlay in text_overlays or []:
@@ -721,7 +729,7 @@ async def _queue_shorts_job(
     project_id = str(uuid.uuid4())
     job_id = job_id or str(uuid.uuid4())
     project = Project(id=project_id, name=_project_name(name, f"Short — {Path(source_name).stem}"), mode="clip", style="educational", state="queued", source_name=source_name, source_kind=source_kind, requested_count=1, latest_job_id=job_id, library_folder_id=library_folder_id)
-    clip_end = end if end is not None else max(start + 0.1, 0.1)
+    clip_end = end if end is not None else (source_duration if source_duration is not None else max(start + 0.1, 0.1))
     clip = Clip(id=str(uuid.uuid4()), index=1, state="queued", start=start, end=clip_end, duration=clip_end-start, opening_line="Shorts Editor cut")
     processing_mode = "smart" if burn_subtitles or embed_subtitles else "fast"
     steps = manager._smart_steps() if processing_mode == "smart" else manager._fast_steps()

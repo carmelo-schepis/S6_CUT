@@ -2525,6 +2525,24 @@ class JobManager:
             self.db.save_project(project)
         return new_job
 
+    def _apply_editor_trim_clips(self, job: Job, private: dict[str, Any], metadata: dict[str, Any]) -> None:
+        """Apply Shorts Editor trim bounds to its single clip before render or selection."""
+        if "trim_start" not in private or not job.clips:
+            return
+        requested_start = float(private["trim_start"])
+        requested_end = private.get("trim_end")
+        duration = float(metadata["duration"])
+        if requested_start < 0 or requested_start >= duration:
+            raise MediaError(f"Start trim must fall within the {duration:.2f}-second source")
+        resolved_end = duration if requested_end is None else float(requested_end)
+        if resolved_end <= requested_start or resolved_end > duration:
+            raise MediaError(f"End trim must be greater than start and within the {duration:.2f}-second source")
+        if len(job.clips) != 1:
+            raise MediaError("A source trim can only be applied to its single editor clip")
+        job.clips[0] = job.clips[0].model_copy(
+            update={"start": requested_start, "end": resolved_end, "duration": resolved_end - requested_start},
+        )
+
     def _process_clip_smart(self, job: Job, private: dict[str, Any]) -> None:
         source = self._source(job, private)
         if not self._cooperate(job):
@@ -2536,6 +2554,11 @@ class JobManager:
             metadata = probe(source, self.settings)
             private["source_metadata"] = metadata
             self.complete_step(job, "probe", detail=_probe_detail(metadata), private=private)
+        if job.clips:
+            self._apply_editor_trim_clips(job, private, metadata)
+            private["min_duration"] = max(0.1, job.clips[0].duration)
+            private["max_duration"] = max(0.1, job.clips[0].duration)
+            self._save(job, private)
         for warning in _source_quality_warnings(metadata):
             if warning not in job.warnings:
                 job.warnings.append(warning)
@@ -2992,16 +3015,7 @@ class JobManager:
             return
         if job.clips:
             if "trim_start" in private:
-                requested_start = float(private["trim_start"])
-                requested_end = private.get("trim_end")
-                if requested_start < 0 or requested_start >= float(metadata["duration"]):
-                    raise MediaError(f"Start trim must fall within the {float(metadata['duration']):.2f}-second source")
-                resolved_end = float(metadata["duration"]) if requested_end is None else float(requested_end)
-                if resolved_end <= requested_start or resolved_end > float(metadata["duration"]):
-                    raise MediaError(f"End trim must be greater than start and within the {float(metadata['duration']):.2f}-second source")
-                if len(job.clips) != 1:
-                    raise MediaError("A source trim can only be applied to its single editor clip")
-                job.clips[0] = job.clips[0].model_copy(update={"start": requested_start, "end": resolved_end, "duration": resolved_end - requested_start})
+                self._apply_editor_trim_clips(job, private, metadata)
             elif any(clip.start < 0 or clip.end <= clip.start or clip.end > float(metadata["duration"]) for clip in job.clips):
                 raise MediaError("A persisted fast-cut window falls outside the validated source timeline")
             job.total_items = len(job.clips)
