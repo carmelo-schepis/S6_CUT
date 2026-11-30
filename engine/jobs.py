@@ -23,6 +23,7 @@ from .config import Settings
 from .database import Database
 from .library import LibraryRules, ResolvedVisual, visual_concept
 from .media import (
+    ALLOWED_VIDEO_SUFFIXES, IMAGE_SUFFIXES,
     DownloadStalled, MediaError, available, download_youtube, probe, render_clip,
     _metadata_text, sha256_file, transcribe, transcription_cache_key, youtube_import_metadata, youtube_import_title,
 )
@@ -2431,7 +2432,7 @@ class JobManager:
             path = confined(self.settings.data_path, *relative.split("/"))
         except ValueError:
             return [], []
-        if not path.is_file():
+        if not path.is_file() or path.suffix.casefold() not in (IMAGE_SUFFIXES | ALLOWED_VIDEO_SUFFIXES):
             return [], []
         duration = float(clip.duration)
         if duration <= 1:

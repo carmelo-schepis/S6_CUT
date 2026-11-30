@@ -816,3 +816,30 @@ def test_library_preview_sets_nosniff_and_forces_attachment_for_svg(monkeypatch,
     assert legacy_preview.headers.get("x-content-type-options") == "nosniff"
     assert "sandbox" in legacy_preview.headers.get("content-security-policy", "")
 
+
+@pytest.mark.parametrize(
+    ("filename", "content_type"),
+    [
+        ("playlist.m3u8", "image/png"),
+        ("manifest.mpd", "image/jpeg"),
+        ("list.ffconcat", "image/webp"),
+        ("notes.txt", "image/png"),
+        ("clip.m3u8", "audio/mpeg"),
+        ("image.mp4", "image/png"),
+        ("audio.png", "audio/mpeg"),
+    ],
+)
+def test_library_upload_rejects_unsupported_file_extensions(filename: str, content_type: str) -> None:
+    upload = {"file": (filename, b"placeholder-media-bytes", content_type)}
+    response = client.post("/api/v1/library/assets", files=upload, data={"title": "Unsupported extension"})
+    assert response.status_code == 415
+
+
+def test_overlay_inputs_reject_unsupported_extension(tmp_path: Path) -> None:
+    from engine.media import MediaError, _overlay_inputs
+
+    command: list[str] = ["ffmpeg"]
+    with pytest.raises(MediaError, match="Unsupported overlay"):
+        _overlay_inputs(command, [(tmp_path / "playlist.m3u8", 0.0, 2.0)])
+
+
