@@ -15,6 +15,20 @@ def test_paths_and_filenames_are_confined(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
+    "raw",
+    [
+        "\u202dCON\u202c.mp4",
+        "\u202ePRN.mp4",
+        "\u202enul\u202c.txt",
+        "\u202dCOM1\u202c.mp4",
+        "prn\u202a",
+    ],
+)
+def test_safe_filename_rejects_bidi_wrapped_reserved_names(raw: str) -> None:
+    assert safe_filename(raw) == "media"
+
+
+@pytest.mark.parametrize(
     "raw,expected",
     [
         ("jobs/foo//bar.mp4", "jobs/foo/bar.mp4"),

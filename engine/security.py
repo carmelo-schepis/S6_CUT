@@ -27,8 +27,9 @@ YOUTUBE_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 def safe_filename(name: str, fallback: str = "media") -> str:
     leaf = Path(name.replace("\\", "/")).name.strip(" .")
+    leaf = _strip_unicode_format_characters(unicodedata.normalize("NFKC", leaf))
     cleaned = SAFE_FILENAME.sub("-", leaf)[:180].strip("-.")
-    if not cleaned or cleaned.upper().split(".")[0] in {"CON", "PRN", "AUX", "NUL", "COM1", "LPT1"}:
+    if not cleaned or cleaned.casefold().split(".", 1)[0] in {"con", "prn", "aux", "nul", "com1", "lpt1"}:
         return fallback
     return cleaned
 
