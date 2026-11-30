@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -75,6 +76,45 @@ def test_extraction_publishes_only_complete_temp_file(tmp_path: Path, monkeypatc
     assert observations == [False]
     assert target.read_bytes().startswith(b"\xff\xd8")
     assert not list(target.parent.glob("*.tmp.jpg"))
+
+
+def test_thumbnail_seek_points_ignore_non_finite_duration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Corrupt library metadata must not pass infinite seek times through to ffmpeg."""
+    target = tmp_path / "cache" / "still.jpg"
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    captured: list[tuple[str, ...]] = []
+
+    class FakeProcess:
+        returncode = 0
+
+        def __init__(self, command: tuple[str, ...]):
+            self.command = command
+
+        async def communicate(self):
+            return b"\x80", b""
+
+        async def wait(self):
+            temporary = Path(self.command[-1])
+            temporary.write_bytes(b"\xff\xd8" + b"complete-frame" * 100)
+            return 0
+
+    async def create_process(*command: str, **_kwargs):
+        captured.append(command)
+        return FakeProcess(command)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+    asyncio.run(thumbnails._extract(source, target, float("inf"), "ffmpeg"))
+
+    seek_times = [
+        float(command[index + 1])
+        for command in captured
+        for index, token in enumerate(command)
+        if token == "-ss"
+    ]
+    assert seek_times, "expected controlled thumbnail probe commands"
+    assert all(math.isfinite(value) and value >= 0 for value in seek_times)
+    assert not any("inf" in token.casefold() for command in captured for token in command)
 
 
 def test_thumbnail_requests_share_one_inflight_extraction(tmp_path: Path, monkeypatch) -> None:
