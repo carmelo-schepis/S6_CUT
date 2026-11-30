@@ -5,7 +5,23 @@ from pathlib import Path
 
 import pytest
 
-from engine.security import MediaSigner, SecretVault, confined, mask_secret, normalize_relative_posix_path, safe_filename, validate_youtube_url
+from engine.security import MediaSigner, SecretVault, confined, mask_secret, normalize_relative_posix_path, redact, safe_filename, validate_youtube_url
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "HTTP 401: Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
+        "authorization=bearer downstream-token-value",
+        "OpenRouter failed: Authorization: Bearer sk-or-v1-deadbeefdeadbeef",
+    ],
+)
+def test_redact_strips_bearer_credentials_from_upstream_errors(message: str) -> None:
+    redacted = redact(message)
+    assert "eyJhbGci" not in redacted
+    assert "downstream-token-value" not in redacted
+    assert "deadbeef" not in redacted
+    assert "[redacted" in redacted
 
 
 def test_paths_and_filenames_are_confined(tmp_path) -> None:
