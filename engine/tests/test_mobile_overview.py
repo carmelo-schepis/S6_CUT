@@ -370,7 +370,7 @@ def test_library_assets_page_supports_media_type_and_search_filters():
     tmp_path = _tmpdir()
     db, manager, _rules, settings = _cluster(tmp_path)
     video = Asset(
-        id="asset-video", title="Launch Demo 100%_raw\\cut", media_type="video/mp4",
+        id="asset-video", title='Launch Demo 100%_raw\\cut "demo" tail\\', media_type="video/mp4",
         filename="launch.mp4", content_hash="h-video", blob_id="h-video",
         origin="manual-import", folder_id=UNSORTED_LIBRARY_FOLDER_ID,
         created_at="2026-10-18T10:00:00+00:00",
@@ -413,6 +413,8 @@ def test_library_assets_page_supports_media_type_and_search_filters():
         assert escaped_res.status_code == 200
         assert [item["id"] for item in escaped_res.json()["items"]] == ["asset-video"]
 
-        trailing_backslash = client.get("/api/v1/library/assets/page", params={"search": "cut\\"})
-        assert trailing_backslash.status_code == 200
+        for query in (r"raw\cut", '"demo"', "tail\\"):
+            literal_res = client.get("/api/v1/library/assets/page", params={"search": query, "media_type": "video"})
+            assert literal_res.status_code == 200
+            assert [item["id"] for item in literal_res.json()["items"]] == ["asset-video"]
 
