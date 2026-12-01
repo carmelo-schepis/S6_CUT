@@ -96,3 +96,104 @@ def test_text_overlay_ass_rejects_times_outside_trimmed_output(tmp_path) -> None
     ass.write_text("[Events]\n", encoding="utf-8")
     with pytest.raises(MediaError, match="fit inside the trimmed output"):
         _append_text_overlays(ass, [{"text": "Too late", "start": 2.5, "duration": 1}], duration=3, width=1080, height=1920)
+
+
+def test_caption_rerender_preserves_shorts_editor_audio_filter_and_text_overlays(tmp_path, monkeypatch) -> None:
+    from dataclasses import replace
+    import engine.jobs as jobs_module
+    import engine.media as media_module
+    from engine.config import settings as base_settings
+    from engine.database import Database
+    from engine.jobs import JobManager
+    from engine.library import LibraryRules
+    from engine.models import Clip, Job, Project
+    from engine.providers import ProfileService
+    from engine.security import SecretVault
+
+    settings = replace(base_settings, data_path=tmp_path)
+    settings.prepare()
+    db = Database(settings.data_path / "s6-cut.sqlite3")
+    rules = LibraryRules(db, settings.data_path / "library")
+    profiles = ProfileService(db, SecretVault(settings.data_path / "secrets" / "instance.key"))
+    manager = JobManager(db, rules, profiles, settings)
+
+    source = settings.data_path / "jobs" / "job-shorts" / "source" / "source.mp4"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(b"fake-source-video")
+
+    project = Project(
+        id="proj-shorts", name="Shorts edit", mode="clip", style="educational",
+        state="queued", source_name="source.mp4", source_kind="upload",
+        requested_count=1, latest_job_id="job-shorts",
+    )
+    clip = Clip(
+        id="clip-shorts-1", index=1, state="complete", start=2.0, end=12.0, duration=10.0,
+        opening_line="Shorts Editor cut", output_name="01-cut.mp4", caption_revision=1,
+    )
+    job = Job(
+        id="job-shorts", project_id="proj-shorts", mode="clip", state="queued",
+        stage="render", stage_label="Caption revision 1 queued", progress=0,
+        style="educational", processing_mode="smart", burn_subtitles=True,
+        clips=[clip], total_items=1, steps=manager._smart_steps(),
+    )
+    overlays = [{"id": "t1", "text": "Stay tuned", "color": "#ffffff", "size": 48, "x": 0.5, "y": 0.2, "start": 0.5, "duration": 2.0}]
+    private = {
+        "source_path": str(source),
+        "source_metadata": {"duration": 20.0, "width": 1080, "height": 1920, "audio": True, "rotation": 0},
+        "aspect_ratio": "9:16",
+        "burn_subtitles": True,
+        "muted": True,
+        "volume": 0.45,
+        "filter_preset": "warm",
+        "filter_intensity": 0.75,
+        "tint_color": "#112233",
+        "tint_opacity": 35,
+        "text_overlays": overlays,
+        "caption_overrides": {
+            clip.id: {"revision": 1, "cues": [{"id": "c1", "start": 0.0, "end": 2.0, "text": "Reviewed line", "confidence": 0.95}]},
+        },
+        "caption_rerender": {
+            "clip_id": clip.id, "revision": 1, "run_id": "run-shorts-1",
+            "previous_state": "complete", "previous_error": None,
+        },
+    }
+    db.save_project(project)
+    db.save_job(job, private)
+
+    captured: dict[str, object] = {}
+
+    def fake_probe(_path, _settings, **_kwargs):
+        return {"duration": 10.0, "width": 1080, "height": 1920, "audio": True, "rotation": 0}
+
+    def fake_render_fast_clip(
+        _source, output, *, muted=False, volume=1.0, filter_preset="none",
+        filter_intensity=1.0, tint_color="#d58a55", tint_opacity=0, text_overlays=None, **kwargs
+    ):
+        captured.update({
+            "muted": muted,
+            "volume": volume,
+            "filter_preset": filter_preset,
+            "filter_intensity": filter_intensity,
+            "tint_color": tint_color,
+            "tint_opacity": tint_opacity,
+            "text_overlays": text_overlays,
+        })
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"rerendered-mp4")
+
+    monkeypatch.setattr(jobs_module, "probe", fake_probe)
+    monkeypatch.setattr(media_module, "probe", fake_probe)
+    monkeypatch.setattr(media_module, "render_fast_clip", fake_render_fast_clip)
+
+    manager._process(job.id)
+
+    assert captured == {
+        "muted": True,
+        "volume": 0.45,
+        "filter_preset": "warm",
+        "filter_intensity": 0.75,
+        "tint_color": "#112233",
+        "tint_opacity": 35,
+        "text_overlays": overlays,
+    }
+

@@ -1702,7 +1702,12 @@ class JobManager:
             ) if job.source_profile == "music" else {}
             rerender_kwargs = {
                 "start": clip.start, "end": clip.end, "aspect": private["aspect_ratio"], "settings": self.settings,
-                "has_audio": bool(metadata["audio"]), "words": words, "style": job.style,
+                "has_audio": bool(metadata["audio"]),
+                "muted": bool(private.get("muted", False)), "volume": float(private.get("volume", 1.0)),
+                "filter_preset": str(private.get("filter_preset", "none")), "filter_intensity": float(private.get("filter_intensity", 1.0)),
+                "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": int(private.get("tint_opacity", 0)),
+                "text_overlays": private.get("text_overlays", []),
+                "words": words, "style": job.style,
                 "hook_text": clip.hook_text,
                 **({"visuals": [], "overlays": overlays} if overlays else {}),
                 **_centered_partial_fill_kwargs(render, centered_partial_fill_eligible(job, private, metadata)),
