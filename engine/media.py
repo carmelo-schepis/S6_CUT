@@ -565,6 +565,23 @@ def _download_update(callback: DownloadCallback | None, **values: Any) -> None:
             pass
 
 
+def _progress_byte_count(value: float | None) -> int | None:
+    """Map yt-dlp byte fields to a safe integer, rejecting non-finite garbage."""
+    if value is None or not math.isfinite(value) or value < 0:
+        return None
+    try:
+        whole = int(value)
+    except (OverflowError, ValueError):
+        return None
+    return whole if whole <= (1 << 62) else None
+
+
+def _progress_rate(value: float | None) -> float | None:
+    if value is None or not math.isfinite(value) or value < 0:
+        return None
+    return value
+
+
 def _parse_download_line(line: str) -> dict[str, Any] | None:
     if not line.startswith("download:"):
         return None
@@ -580,16 +597,21 @@ def _parse_download_line(line: str) -> dict[str, Any] | None:
             return None
 
     downloaded_value = number(downloaded)
+    downloaded_bytes = _progress_byte_count(downloaded_value)
+    if downloaded_value is not None and downloaded_bytes is None:
+        return None
     # An estimate is useful for yt-dlp's own percentage, but is not presented
     # as a confirmed total to users.
     total_value = number(total)
-    speed_value = number(speed)
-    eta_value = number(eta)
+    total_bytes = _progress_byte_count(total_value) if total_value is not None else None
+    speed_value = _progress_rate(number(speed))
+    eta_value = _progress_rate(number(eta))
+    percent_value = number(percent.rstrip("%"))
     return {
-        "status": status, "downloaded_bytes": int(downloaded_value or 0),
-        "total_bytes": int(total_value) if total_value is not None else None,
+        "status": status, "downloaded_bytes": downloaded_bytes or 0,
+        "total_bytes": total_bytes,
         "speed_bytes_per_second": speed_value, "eta_seconds": eta_value,
-        "percent": number(percent.rstrip("%")),
+        "percent": percent_value if percent_value is not None and math.isfinite(percent_value) else None,
     }
 
 
