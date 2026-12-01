@@ -77,6 +77,28 @@ def test_extraction_publishes_only_complete_temp_file(tmp_path: Path, monkeypatc
     assert not list(target.parent.glob("*.tmp.jpg"))
 
 
+def test_corrupt_tiny_cached_thumbnail_is_regenerated(tmp_path: Path, monkeypatch) -> None:
+    """A cache entry that only has a JPEG SOI prefix must not block re-extraction."""
+    blob_id = "e" * 64
+    cached = tmp_path / thumbnails.thumbnail_relative(blob_id)
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(b"\xff\xd8\x00\x00")
+    calls = 0
+
+    async def fake_extract(source: Path, target: Path, duration: float | None, ffmpeg: str) -> Path:
+        nonlocal calls
+        calls += 1
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\xff\xd8" + b"frame" * 80)
+        return target
+
+    monkeypatch.setattr(thumbnails, "_extract", fake_extract)
+    result = asyncio.run(thumbnails.get_thumbnail(tmp_path, blob_id, "blobs/source.mp4", 3.0, "ffmpeg"))
+    assert calls == 1
+    assert result == cached
+    assert cached.stat().st_size >= thumbnails._MIN_PUBLISHED_THUMBNAIL_BYTES
+
+
 def test_thumbnail_requests_share_one_inflight_extraction(tmp_path: Path, monkeypatch) -> None:
     started = 0
     release = asyncio.Event()
