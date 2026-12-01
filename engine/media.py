@@ -422,14 +422,18 @@ def probe(path: Path, settings: Settings, *, max_seconds: int | None = None) -> 
         raise MediaError("FFprobe returned malformed media metadata") from exc
     if not video or duration <= 0:
         raise MediaError("The source does not contain a readable video stream")
+    width = int(video.get("width") or 0)
+    height = int(video.get("height") or 0)
+    if width <= 0 or height <= 0:
+        raise MediaError("FFprobe did not report valid source dimensions")
     duration_limit = settings.max_source_seconds if max_seconds is None else max_seconds
     if duration > duration_limit:
         raise MediaError(f"Source duration {duration:.1f}s exceeds the configured {duration_limit}-second limit; choose Long form for sources up to {settings.max_long_source_seconds}s." if max_seconds is None else f"Source duration {duration:.1f}s exceeds the configured {duration_limit}-second limit")
     frame_rate = _rational_to_float(video.get("avg_frame_rate")) or _rational_to_float(video.get("r_frame_rate")) or 0.0
     return {
         "duration": duration,
-        "width": int(video.get("width") or 0),
-        "height": int(video.get("height") or 0),
+        "width": width,
+        "height": height,
         "video_codec": video.get("codec_name"),
         "video_bitrate": int(video["bit_rate"]) if str(video.get("bit_rate", "")).isdigit() else None,
         "pixel_format": video.get("pix_fmt"),

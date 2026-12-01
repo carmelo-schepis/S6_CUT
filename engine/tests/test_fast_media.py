@@ -370,6 +370,18 @@ def test_probe_preserves_existing_keys(settings: Settings, tmp_path: Path) -> No
         assert key in meta, f"Missing existing key: {key}"
 
 
+def test_probe_rejects_zero_dimensions(monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path) -> None:
+    import json
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(media_module, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=json.dumps({
+        "streams": [{"codec_type": "video", "width": 0, "height": 0, "avg_frame_rate": "30/1"}],
+        "format": {"duration": "10.0"},
+    })))
+    with pytest.raises(MediaError, match="valid source dimensions"):
+        probe(tmp_path / "broken.mp4", settings)
+
+
 # ---------------------------------------------------------------------------
 #  render_fast_clip (requires ffmpeg)
 # ---------------------------------------------------------------------------
