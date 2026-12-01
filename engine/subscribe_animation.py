@@ -16,6 +16,24 @@ SCHEDULE_VERSION = 1
 ANIMATION_ASSET = Path(__file__).parent / "assets" / "subscribe-click.mov"
 
 
+def _lead_seconds(value: object) -> int | None:
+    """Normalize short-form lead timing from persisted job JSON.
+
+    Private job payloads are plain JSON, so ``short_form_lead_seconds`` can
+    appear as ``5.0`` or ``10.0`` even when the UI sends integers. Reject
+    booleans and any other unsupported value.
+    """
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not isfinite(number) or number not in (5.0, 10.0):
+        return None
+    return int(number)
+
+
 def schedule_subscribe_animation(
     duration: float,
     *,
@@ -38,12 +56,10 @@ def schedule_subscribe_animation(
     try:
         length = float(duration)
         cycle = float(animation_duration)
-        lead = config.get("short_form_lead_seconds", 5)
     except (TypeError, ValueError, OverflowError):
         return ()
-    if not isfinite(length) or not isfinite(cycle) or length <= 0 or cycle <= 0:
-        return ()
-    if type(lead) is not int or lead not in {5, 10}:
+    lead = _lead_seconds(config.get("short_form_lead_seconds", 5))
+    if not isfinite(length) or not isfinite(cycle) or length <= 0 or cycle <= 0 or lead is None:
         return ()
     cycle = min(cycle, length)
 
