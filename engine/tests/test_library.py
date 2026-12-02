@@ -57,9 +57,10 @@ def test_expired_required_asset_is_excluded_before_ranking(tmp_path) -> None:
     assert result.rejected[0]["reason"] == "Active date range has ended"
 
 
-def test_corrupt_active_dates_reject_one_asset_without_breaking_matching(tmp_path) -> None:
+@pytest.mark.parametrize("bound", ["active_from", "active_until"])
+def test_corrupt_active_dates_reject_one_asset_without_breaking_matching(tmp_path, bound: str) -> None:
     db = Database(tmp_path / "db.sqlite3")
-    db.save_asset(asset("corrupt", "Bad dates", "prefer", ["launch"], active_from="not-a-date"))
+    db.save_asset(asset("corrupt", "Bad dates", "prefer", ["launch"], **{bound: "not-a-date"}))
     db.save_asset(asset("good", "Launch poster", "prefer", ["launch"]))
     rules = LibraryRules(db, tmp_path / "library")
 
