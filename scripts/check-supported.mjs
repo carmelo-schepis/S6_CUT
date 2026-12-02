@@ -113,7 +113,7 @@ networks:
   await run("npm", ["test"]);
   await run("docker", [...compose, "config"]);
   // Reuse the image's runtime packages and install the dev lock in a temporary venv.
-  await run("docker", [...compose, "run", "--rm", "--no-deps", "--build", "engine", "sh", "-c", "python -m venv --system-site-packages /tmp/s6-cut-pytest && /tmp/s6-cut-pytest/bin/python -m pip install --no-cache-dir -r engine/requirements-dev.lock && /tmp/s6-cut-pytest/bin/python -m pytest engine/tests -q -p no:cacheprovider"], { timeoutMs: 90 * 60_000 });
+  await run("docker", [...compose, "run", "--rm", "--no-deps", "--build", "engine", "sh", "-c", "python -m venv --system-site-packages /tmp/s6-cut-pytest && /tmp/s6-cut-pytest/bin/python -m pip install --no-cache-dir -r engine/requirements-dev.txt && /tmp/s6-cut-pytest/bin/python -m pytest engine/tests -q -p no:cacheprovider"], { timeoutMs: 90 * 60_000 });
   await run("npm", ["run", "build"]);
   exitCode = 0;
 } catch (error) {

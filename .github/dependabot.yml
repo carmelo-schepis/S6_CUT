@@ -1,17 +1,7 @@
-# Python dependencies live under engine/ (requirements.lock), not repo root.
-# Without this file GitHub keeps the legacy pip root "/" scope from the removed
-# requirements.txt and security update jobs fail with dependency_file_not_found.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /engine
     schedule:
       interval: weekly
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
+    open-pull-requests-limit: 0
