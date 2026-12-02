@@ -2227,9 +2227,13 @@ class JobManager:
         except (TypeError, ValueError):
             private["youtube_metadata_generation_calls"] = 5
         try:
-            private["youtube_metadata_spend_estimate_usd"] = max(0.0, float(private.get("youtube_metadata_spend_estimate_usd", 0) or 0))
+            spent = float(private.get("youtube_metadata_spend_estimate_usd", 0) or 0)
         except (TypeError, ValueError):
-            private["youtube_metadata_spend_estimate_usd"] = 0.05
+            spent = 0.05
+        # max(0.0, nan) stays nan, which makes the per-batch budget check fail open.
+        if not math.isfinite(spent) or spent < 0:
+            spent = 0.05
+        private["youtube_metadata_spend_estimate_usd"] = spent
         self._save(job, private)
         if not pending:
             return
