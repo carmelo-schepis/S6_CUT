@@ -27,9 +27,9 @@ RUN apt-get update \
     && useradd --system --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin s6cut
 
 WORKDIR /app
-COPY engine/requirements.lock /app/engine/requirements.lock
+COPY engine/requirements.txt /app/engine/requirements.txt
 RUN python -m pip install --upgrade pip==26.2.2 \
-    && python -m pip install --requirement /app/engine/requirements.lock
+    && python -m pip install --requirement /app/engine/requirements.txt
 # Display faces for burned-in captions. Vendored rather than apt-installed so
 # the render is reproducible: without them every style resolved to DejaVu Sans
 # and libass emboldened it synthetically, which smears the outline. Each family
