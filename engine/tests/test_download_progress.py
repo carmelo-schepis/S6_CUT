@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import stat
 import sys
 import textwrap
@@ -10,7 +11,13 @@ from pathlib import Path
 import pytest
 
 from engine.config import Settings
+from engine.database import Database
+from engine.jobs import JobManager
+from engine.library import LibraryRules
 from engine.media import DownloadStalled, TranscriptionCancelled, YOUTUBE_EXTRACTOR_ARGS, YOUTUBE_FORMAT_SELECTOR, _parse_download_line, _run_ytdlp_download, download_youtube, youtube_import_metadata
+from engine.models import Job, Project
+from engine.providers import ProfileService
+from engine.security import SecretVault
 
 
 @pytest.fixture
@@ -212,6 +219,75 @@ def test_repeated_unchanged_byte_counts_do_not_hide_a_stalled_download(tmp_path:
     """)
     with pytest.raises(DownloadStalled):
         _run_ytdlp_download([str(executable)], tmp_path, replace(settings, ytdlp_inactivity_timeout=.3))
+
+
+def _job_manager(tmp_path: Path, settings: Settings) -> tuple[Database, JobManager]:
+    test_settings = replace(settings, data_path=tmp_path)
+    database = Database(tmp_path / "s6-cut.sqlite3")
+    manager = JobManager(
+        database,
+        LibraryRules(database, tmp_path / "library"),
+        ProfileService(database, SecretVault(tmp_path / "secrets" / "instance.key")),
+        test_settings,
+    )
+    return database, manager
+
+
+@pytest.mark.parametrize(
+    ("corrupt", "expected_bytes", "expected_total", "expected_percent"),
+    [
+        ({"downloaded_bytes": float("inf")}, 512, 1024, 50.0),
+        ({"downloaded_bytes": float("nan")}, 512, 1024, 50.0),
+        ({"total_bytes": float("inf"), "downloaded_bytes": 100}, 100, 1024, pytest.approx(9.765625)),
+        ({"percent": float("nan"), "downloaded_bytes": 250, "total_bytes": 1000}, 250, 1000, None),
+        ({"percent": 150, "downloaded_bytes": 500, "total_bytes": 1000}, 500, 1000, 100.0),
+        ({"speed_bytes_per_second": float("inf"), "eta_seconds": -5, "downloaded_bytes": 300, "total_bytes": 900}, 300, 900, pytest.approx(33.3333333)),
+    ],
+)
+def test_download_progress_survives_non_finite_worker_payloads(
+    tmp_path: Path, settings: Settings, corrupt: dict, expected_bytes: int, expected_total: int, expected_percent,
+) -> None:
+    """The job worker must not crash when a progress callback carries corrupt numbers."""
+    database, manager = _job_manager(tmp_path, settings)
+    database.save_project(Project(id="p", name="p", mode="clip", style="funny", state="active", source_name="s.mp4", source_kind="youtube", requested_count=1))
+    job = Job(id="j", project_id="p", mode="clip", state="active", stage="source", stage_label="Downloading", progress=5, style="funny")
+    database.save_job(job, {})
+    job = database.get_job("j")
+    prior = {"phase": "downloading", "downloaded_bytes": 512, "total_bytes": 1024, "percent": 50.0, "speed_bytes_per_second": 1.0, "eta_seconds": 10.0}
+    manager._download_progress(job, {}, prior)
+    job = database.get_job("j")
+    manager._download_progress(job, {}, {"phase": "downloading", **corrupt})
+    saved = database.get_job("j")
+    assert saved.download_progress is not None
+    assert saved.download_progress.downloaded_bytes == expected_bytes
+    assert saved.download_progress.total_bytes == expected_total
+    if expected_percent is None:
+        assert saved.download_progress.percent is None
+    else:
+        assert saved.download_progress.percent == expected_percent
+    assert saved.download_progress.speed_bytes_per_second is None or math.isfinite(saved.download_progress.speed_bytes_per_second)
+    assert saved.download_progress.eta_seconds is None or math.isfinite(saved.download_progress.eta_seconds)
+    assert math.isfinite(saved.progress)
+
+
+@pytest.mark.parametrize(("phase", "expected_bytes"), [("connecting", 512), ("downloading", 0)])
+def test_download_progress_zero_bytes_preserves_resume_checkpoint_only_while_connecting(
+    tmp_path: Path, settings: Settings, phase: str, expected_bytes: int,
+) -> None:
+    database, manager = _job_manager(tmp_path, settings)
+    database.save_project(Project(id="p", name="p", mode="clip", style="funny", state="active", source_name="s.mp4", source_kind="youtube", requested_count=1))
+    job = Job(id="j", project_id="p", mode="clip", state="active", stage="source", stage_label="Downloading", progress=5, style="funny")
+    database.save_job(job, {})
+    job = database.get_job("j")
+    assert job is not None
+    manager._download_progress(job, {}, {"phase": "downloading", "downloaded_bytes": 512, "total_bytes": 1024})
+    job = database.get_job("j")
+    assert job is not None
+    manager._download_progress(job, {}, {"phase": phase, "downloaded_bytes": 0})
+    saved = database.get_job("j")
+    assert saved is not None
+    assert saved.download_progress is not None
+    assert saved.download_progress.downloaded_bytes == expected_bytes
 
 
 def test_fragment_restart_byte_regression_does_not_trigger_byte_stall(tmp_path: Path, settings: Settings) -> None:

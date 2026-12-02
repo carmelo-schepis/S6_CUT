@@ -190,6 +190,40 @@ def _persisted_batch_target(value: object) -> int | None:
     return None
 
 
+def _coerce_progress_byte_count(value: Any) -> int | None:
+    """Map a progress payload byte field to a safe integer, rejecting non-finite garbage."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or number < 0:
+        return None
+    try:
+        whole = int(number)
+    except OverflowError:
+        return None
+    return whole if whole <= (1 << 62) else None
+
+
+def _coerce_progress_rate(value: Any) -> float | None:
+    """Map a progress rate field to a finite non-negative float, or None when unusable."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
+def _coerce_progress_percent(value: float | None) -> float | None:
+    if value is None or not math.isfinite(value):
+        return None
+    return max(0.0, min(100.0, value))
+
+
 def _spread_temporal_items(items, requested: int):
     if requested <= 0:
         return []
@@ -1396,18 +1430,29 @@ class JobManager:
     def _download_progress(self, job: Job, private: dict[str, Any], update: dict[str, Any]) -> None:
         previous = job.download_progress
         phase = str(update.get("phase") or "downloading")
-        downloaded = int(update.get("downloaded_bytes") or (previous.downloaded_bytes if previous else 0))
-        total_raw = update.get("total_bytes")
-        total = int(total_raw) if total_raw is not None else (previous.total_bytes if previous else None)
-        percent_raw = update.get("percent")
-        percent = float(percent_raw) if percent_raw is not None else (downloaded / total * 100 if total else None)
+        downloaded = _coerce_progress_byte_count(update.get("downloaded_bytes"))
+        if downloaded is None:
+            downloaded = previous.downloaded_bytes if previous else 0
+        elif phase == "connecting" and downloaded == 0 and previous:
+            downloaded = previous.downloaded_bytes
+        if update.get("total_bytes") is not None:
+            coerced_total = _coerce_progress_byte_count(update.get("total_bytes"))
+            total = coerced_total if coerced_total is not None else (previous.total_bytes if previous else None)
+        else:
+            total = previous.total_bytes if previous else None
+        if update.get("percent") is not None:
+            percent = _coerce_progress_percent(_coerce_progress_rate(update.get("percent")))
+        elif total:
+            percent = _coerce_progress_percent((downloaded / total) * 100)
+        else:
+            percent = None
         from .models import DownloadProgress
         progress = DownloadProgress(
-            downloaded_bytes=max(0, downloaded), total_bytes=total,
-            percent=max(0, min(100, percent)) if percent is not None else None,
+            downloaded_bytes=downloaded, total_bytes=total, percent=percent,
             phase=phase if phase in {"queued", "connecting", "downloading", "stalled", "retrying", "stopped_partial", "failed", "complete"} else "downloading",
             last_progress_at=now_iso() if phase != "stalled" else (previous.last_progress_at if previous else now_iso()),
-            speed_bytes_per_second=update.get("speed_bytes_per_second"), eta_seconds=update.get("eta_seconds"),
+            speed_bytes_per_second=_coerce_progress_rate(update.get("speed_bytes_per_second")),
+            eta_seconds=_coerce_progress_rate(update.get("eta_seconds")),
             message=str(update.get("message"))[:500] if update.get("message") else None,
             resumable=True,
         )
