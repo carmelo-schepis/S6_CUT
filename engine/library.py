@@ -16,6 +16,16 @@ from .models import Asset, AssetOrigin, MatchExplanation
 TOKEN_RE = re.compile(r"[\w'-]+", re.UNICODE)
 
 
+def _parse_active_date(value: str | None) -> date | None:
+    """Parse YYYY-MM-DD asset activity bounds; None when unset or corrupt."""
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 def normalize(value: str) -> str:
     return " ".join(TOKEN_RE.findall(value.casefold()))
 
@@ -139,10 +149,18 @@ class LibraryRules:
             if asset.policy == "never":
                 rejected.append({"assetId": asset.id, "title": asset.title, "reason": "Never policy excludes it before ranking"})
                 continue
-            if asset.active_from and on_date < date.fromisoformat(asset.active_from):
+            active_from = _parse_active_date(asset.active_from)
+            if asset.active_from and active_from is None:
+                rejected.append({"assetId": asset.id, "title": asset.title, "reason": "Active date range is invalid"})
+                continue
+            if active_from and on_date < active_from:
                 rejected.append({"assetId": asset.id, "title": asset.title, "reason": "Not active yet"})
                 continue
-            if asset.active_until and on_date > date.fromisoformat(asset.active_until):
+            active_until = _parse_active_date(asset.active_until)
+            if asset.active_until and active_until is None:
+                rejected.append({"assetId": asset.id, "title": asset.title, "reason": "Active date range is invalid"})
+                continue
+            if active_until and on_date > active_until:
                 rejected.append({"assetId": asset.id, "title": asset.title, "reason": "Active date range has ended"})
                 continue
             negatives = [item for item in asset.negative_triggers if normalize(item) in query]
