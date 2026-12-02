@@ -9,8 +9,15 @@ from engine.library import LibraryRules, visual_concept
 from engine.models import Asset, Clip, Job, Project
 
 
-def asset(asset_id: str, title: str, policy: str, triggers: list[str], *, negative: list[str] | None = None, active_until: str | None = None) -> Asset:
-    return Asset(id=asset_id, title=title, media_type="image/png", filename="asset.png", tags=[], triggers=triggers, negative_triggers=negative or [], policy=policy, active_until=active_until, licence="User supplied", content_hash=asset_id * 8)
+def asset(
+    asset_id: str, title: str, policy: str, triggers: list[str], *,
+    negative: list[str] | None = None, active_from: str | None = None, active_until: str | None = None,
+) -> Asset:
+    return Asset(
+        id=asset_id, title=title, media_type="image/png", filename="asset.png", tags=[], triggers=triggers,
+        negative_triggers=negative or [], policy=policy, active_from=active_from, active_until=active_until,
+        licence="User supplied", content_hash=asset_id * 8,
+    )
 
 
 @pytest.mark.parametrize("query", [r"raw\cut", '"demo"', "tail\\", "100%_raw", "café", "🎬"])
@@ -48,6 +55,19 @@ def test_expired_required_asset_is_excluded_before_ranking(tmp_path) -> None:
     result = LibraryRules(db, tmp_path / "library").explain("launch", on_date=date(2026, 8, 13))
     assert result.selected is None
     assert result.rejected[0]["reason"] == "Active date range has ended"
+
+
+@pytest.mark.parametrize("bound", ["active_from", "active_until"])
+def test_corrupt_active_dates_reject_one_asset_without_breaking_matching(tmp_path, bound: str) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("corrupt", "Bad dates", "prefer", ["launch"], **{bound: "not-a-date"}))
+    db.save_asset(asset("good", "Launch poster", "prefer", ["launch"]))
+    rules = LibraryRules(db, tmp_path / "library")
+
+    result = rules.explain("launch event", on_date=date(2026, 8, 13))
+
+    assert result.selected and result.selected.id == "good"
+    assert any(item["assetId"] == "corrupt" and item["reason"] == "Active date range is invalid" for item in result.rejected)
 
 
 @pytest.mark.parametrize("media_type", ["audio/mpeg", "audio/mp4", "audio/wav"])
