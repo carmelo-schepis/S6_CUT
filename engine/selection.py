@@ -431,6 +431,13 @@ def select_music_candidates(words: list[dict[str, Any]], style: Style, count: in
 def clip_from_candidate(candidate: Candidate, index: int) -> Clip:
     opening = " ".join(str(item["text"]) for item in candidate.words[:18]).strip()
     eligible, reason, review = candidate_quality(candidate.words)
-    confidence_values = [float(item["confidence"]) for item in candidate.words if isinstance(item.get("confidence"), (int, float))]
+    confidence_values: list[float] = []
+    for item in candidate.words:
+        try:
+            value = float(item.get("confidence"))
+            if math.isfinite(value):
+                confidence_values.append(value)
+        except (TypeError, ValueError):
+            continue
     confidence = sum(confidence_values) / len(confidence_values) if confidence_values else None
     return Clip(id=f"clip-{index}", index=index, state="queued", start=candidate.start, end=candidate.end, duration=max(.1, candidate.end - candidate.start), opening_line=opening, score=candidate.score, review_required=review, review_reason=reason or None, transcript_excerpt=opening, confidence=confidence)
