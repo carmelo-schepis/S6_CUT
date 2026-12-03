@@ -38,3 +38,15 @@ def test_caption_warning_boundaries() -> None:
     assert any(issue["code"] == "line_too_long" for issue in issues)
     issues = qa_cues([_cue(end=.19)], 2)
     assert any(issue["code"] == "too_short" for issue in issues)
+
+
+def test_caption_qa_ignores_out_of_range_end_when_tracking_overlap() -> None:
+    """A cue past clip duration must not inflate the overlap tracker for later cues."""
+    cues = [
+        _cue(id="cue-1", start=0.0, end=2.0),
+        _cue(id="cue-2", start=8.0, end=20.0),
+        _cue(id="cue-3", start=3.0, end=5.0),
+    ]
+    issues = qa_cues(cues, duration=10.0)
+    assert any(issue["code"] == "end_beyond_duration" and issue["cueId"] == "cue-2" for issue in issues)
+    assert not any(issue["code"] == "overlap" and issue["cueId"] == "cue-3" for issue in issues)
