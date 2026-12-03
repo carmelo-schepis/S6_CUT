@@ -78,7 +78,16 @@ def hook_text_prompt(clips: list[dict[str, object]]):
     return f"{HOOK_TEXT_RULES}\n{hook_text_clips(clips)}"
 
 
-_URL_RE = re.compile(r"(?:https?://|www\.)\S+|\b[\w-]+\.(?:com|org|net|io|gov|edu|co|ly|ai)(?:/\S*)?", re.IGNORECASE)
+_URL_TLDS = r"(?:com|org|net|io|gov|edu|co|ly|ai)"
+# Scheme URLs and explicit navigational phrases stay blocked, but a bare hostname
+# token mid-sentence (e.g. "studio.io mentioned") is allowed when it is not a link.
+_URL_RE = re.compile(
+    rf"(?:https?://|www\.)\S+"
+    rf"|\b[\w-]{{2,}}\.{_URL_TLDS}(?:/\S+)"
+    rf"|\b(?:visit|go to|check(?:\s+out)?|see)\s+[\w-]{{2,}}\.{_URL_TLDS}\b"
+    rf"|^\s*[\w-]{{2,}}\.{_URL_TLDS}\s*$",
+    re.IGNORECASE,
+)
 _QUOTES = "\"'“”‘’«»‹›「」『』"
 
 
