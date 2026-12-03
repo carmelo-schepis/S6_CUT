@@ -129,6 +129,13 @@ def select_candidates(
     words: list[dict[str, Any]], style: Style, count: int, minimum: float, maximum: float, *,
     strict_bounds: bool = False, reserved_windows: tuple[tuple[float, float], ...] = (),
 ) -> list[Candidate]:
+    if (
+        count <= 0
+        or not all(math.isfinite(value) for value in (minimum, maximum))
+        or minimum <= 0
+        or maximum < minimum
+    ):
+        return []
     # Filter malformed timings for every planning path. Callers keep the raw
     # transcript object; only the local word list used for scoring is sanitized.
     words = _timed_words(words)
