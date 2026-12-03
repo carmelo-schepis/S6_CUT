@@ -334,9 +334,17 @@ def _rational_to_float(value: str | None) -> float | None:
         denominator_float = float(denominator) if denominator else 1.0
     except ValueError:
         return None
-    if denominator_float <= 0 or numerator_float <= 0 or math.isinf(numerator_float / denominator_float):
+    if (
+        not math.isfinite(numerator_float)
+        or not math.isfinite(denominator_float)
+        or denominator_float <= 0
+        or numerator_float <= 0
+    ):
         return None
-    return numerator_float / denominator_float
+    quotient = numerator_float / denominator_float
+    if not math.isfinite(quotient):
+        return None
+    return quotient
 
 
 def _rotation_from_stream(video: dict[str, Any]) -> int:
@@ -426,6 +434,8 @@ def probe(path: Path, settings: Settings, *, max_seconds: int | None = None) -> 
     if duration > duration_limit:
         raise MediaError(f"Source duration {duration:.1f}s exceeds the configured {duration_limit}-second limit; choose Long form for sources up to {settings.max_long_source_seconds}s." if max_seconds is None else f"Source duration {duration:.1f}s exceeds the configured {duration_limit}-second limit")
     frame_rate = _rational_to_float(video.get("avg_frame_rate")) or _rational_to_float(video.get("r_frame_rate")) or 0.0
+    if not math.isfinite(frame_rate) or frame_rate <= 0:
+        frame_rate = 0.0
     return {
         "duration": duration,
         "width": int(video.get("width") or 0),
@@ -3820,7 +3830,12 @@ def render_fast_clip(
     vf = _source_layout_filter(src_width, src_height, width, height, centered_partial_fill=centered_partial_fill, sample_aspect_ratio=sample_aspect_ratio).removesuffix("[base]")
     look_treatment = recipe_for(style, content_format).look
     look_before, look_after = _look_stages(look_treatment)
-    frame_rate = float(meta.get("frame_rate") or 0) or 30.0
+    try:
+        frame_rate = float(meta.get("frame_rate") or 0)
+    except (TypeError, ValueError):
+        frame_rate = 0.0
+    if not math.isfinite(frame_rate) or frame_rate <= 0:
+        frame_rate = 30.0
     if look_treatment.punch_in > 1.0:
         if punch_in_has_headroom(look_treatment.punch_in, src_width, src_height, width, height):
             vf = f"{vf},{_punch_in_filter(look_treatment.punch_in, width, height, duration, frame_rate)}"
