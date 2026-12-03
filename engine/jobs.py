@@ -43,8 +43,22 @@ _MUSIC_TRANSCRIPTION_CONTEXT_SECONDS = 30.0
 
 def _music_transcription_duration(video_duration: float, has_selected_track: bool, maximum_duration: float) -> float:
     """Return the recognition timeline, with bounded song context beyond video."""
-    video_duration = max(0.0, float(video_duration))
-    maximum_duration = max(video_duration, float(maximum_duration))
+    try:
+        video_duration = float(video_duration)
+    except (TypeError, ValueError):
+        video_duration = 0.0
+    if not math.isfinite(video_duration):
+        video_duration = 0.0
+    video_duration = max(0.0, video_duration)
+
+    try:
+        maximum_duration = float(maximum_duration)
+    except (TypeError, ValueError):
+        maximum_duration = video_duration
+    if not math.isfinite(maximum_duration):
+        maximum_duration = video_duration + (_MUSIC_TRANSCRIPTION_CONTEXT_SECONDS if has_selected_track else 0.0)
+    maximum_duration = max(video_duration, maximum_duration)
+
     if not has_selected_track:
         return video_duration
     return min(video_duration + _MUSIC_TRANSCRIPTION_CONTEXT_SECONDS, maximum_duration)
