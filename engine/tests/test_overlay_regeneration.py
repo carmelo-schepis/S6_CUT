@@ -176,3 +176,75 @@ def test_source_only_render_prefers_saved_reviewed_caption_words(tmp_path: Path)
 
     assert words == [{"text": "Edited caption", "start": 12.5, "end": 13.25}]
     assert _reviewed_caption_words_for_clip(private, clip) == [{"text": "Edited caption", "start": 0.5, "end": 1.25}]
+
+
+def test_caption_rerender_with_library_overlay_passes_source_relative_words(tmp_path: Path, monkeypatch) -> None:
+    import engine.jobs as jobs_module
+    from engine import media as media_module
+
+    db = Database(tmp_path / "db.sqlite3")
+    rules = LibraryRules(db, tmp_path / "library")
+    settings = Settings.from_env()
+    settings = settings.__class__(**{**settings.__dict__, "data_path": tmp_path})
+    manager = object.__new__(JobManager)
+    manager.db, manager.rules, manager.settings = db, rules, settings
+    manager._source = lambda *_args: tmp_path / "source.mp4"
+    manager._save = lambda *_args: None
+    manager._publish_output = lambda job, clip, *_args: (job, clip, None)
+
+    image = tmp_path / "overlay.png"
+    image.write_bytes(b"overlay-image")
+    overlay_asset = rules.register_file(
+        image, title="Overlay", media_type="image/png", origin="manual-import",
+        folder_id="00000000-0000-0000-0000-000000000001", triggers=["overlay"], policy="required",
+    ).model_copy(update={"video_overlay_eligible": True})
+    db.save_asset(overlay_asset)
+
+    captured: dict = {}
+    monkeypatch.setattr(jobs_module, "probe_source", lambda *_args, **_kwargs: {"audio": True, "width": 1080, "height": 1920, "rotation": 0})
+    monkeypatch.setattr(media_module, "render_clip", lambda _source, _output, **kwargs: captured.update(kwargs))
+
+    clip = Clip(
+        id="clip-overlay", index=1, state="complete", start=25.0, end=35.0, duration=10.0,
+        opening_line="Original line", output_name="01-cut.mp4", caption_revision=1,
+    )
+    job = Job(
+        id="job-overlay", project_id="project-overlay", mode="clip", state="active",
+        stage="render", stage_label="Rendering", progress=50, style="educational",
+        library_overlays_enabled=True, clips=[clip],
+    )
+    request = {"clip_id": clip.id, "revision": 1, "run_id": "overlay-rerender-run"}
+    private = {
+        "aspect_ratio": "9:16",
+        "caption_rerender": request,
+        "caption_overrides": {clip.id: {"revision": 1, "cues": [
+            {"id": "cue-1", "start": 0.5, "end": 2.0, "text": "Reviewed line"},
+        ]}},
+        "library_overlay_snapshot": {
+            "clips": {
+                clip.id: {
+                    "asset_id": overlay_asset.id,
+                    "blob_id": overlay_asset.blob_id,
+                    "title": overlay_asset.title,
+                    "licence": overlay_asset.licence,
+                    "content_hash": overlay_asset.content_hash,
+                }
+            }
+        },
+    }
+
+    manager._process_caption_rerender(job, private, request)
+
+    assert "caption_rerender_error" not in private
+    assert captured["start"] == 25.0 and captured["end"] == 35.0
+    assert captured["words"] == [{"text": "Reviewed line", "start": 25.5, "end": 27.0}]
+
+    ass_path = tmp_path / "verify.ass"
+    media_module.write_ass(
+        ass_path, captured["words"], offset=clip.start, duration=clip.duration,
+        visuals=[], width=1080, height=1920, style="educational",
+    )
+    ass_text = ass_path.read_text(encoding="utf-8")
+    assert "Dialogue:" in ass_text
+    assert "Reviewed line" in ass_text
+

@@ -1688,6 +1688,11 @@ class JobManager:
                 self.start_step(job, "render", detail=f"Rendering caption revision {revision}", progress=40, private=private)
             overlays, provenance = self._video_overlay_for_clip(job, clip, private)
             render = _media_fn("render_clip" if overlays else "render_fast_clip")
+            render_words = (
+                [{"text": word["text"], "start": clip.start + float(word["start"]), "end": clip.start + float(word["end"])} for word in words]
+                if overlays
+                else words
+            )
             if overlays:
                 clip.provenance = [record for record in clip.provenance if record.provider != "personal-library"] + provenance
             music_presentation = private.get("music_presentation")
@@ -1702,7 +1707,7 @@ class JobManager:
             ) if job.source_profile == "music" else {}
             rerender_kwargs = {
                 "start": clip.start, "end": clip.end, "aspect": private["aspect_ratio"], "settings": self.settings,
-                "has_audio": bool(metadata["audio"]), "words": words, "style": job.style,
+                "has_audio": bool(metadata["audio"]), "words": render_words, "style": job.style,
                 "hook_text": clip.hook_text,
                 **({"visuals": [], "overlays": overlays} if overlays else {}),
                 **_centered_partial_fill_kwargs(render, centered_partial_fill_eligible(job, private, metadata)),
