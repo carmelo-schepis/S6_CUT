@@ -9,6 +9,7 @@ from pathlib import Path
 from .security import confined
 
 TRANSFORM_VERSION = "v1"
+_MIN_PUBLISHED_THUMBNAIL_BYTES = 256
 _SAMPLE_TIMEOUT_SECONDS = 4
 _FRAME_TIMEOUT_SECONDS = 12
 _MAX_CONCURRENT = 2
@@ -20,6 +21,14 @@ def _is_jpeg(path: Path) -> bool:
     try:
         with path.open("rb") as image:
             return image.read(2) == b"\xff\xd8"
+    except OSError:
+        return False
+
+
+def _usable_thumbnail(path: Path) -> bool:
+    """True when a cached still is large enough to be a real ffpmeg JPEG, not SOI-only junk."""
+    try:
+        return path.is_file() and path.stat().st_size >= _MIN_PUBLISHED_THUMBNAIL_BYTES and _is_jpeg(path)
     except OSError:
         return False
 
@@ -104,7 +113,7 @@ async def _extract(source: Path, target: Path, duration: float | None, ffmpeg: s
             except BaseException:
                 await _stop_process(proc)
                 raise
-            if proc.returncode != 0 or not temp.is_file() or temp.stat().st_size < 4 or not _is_jpeg(temp):
+            if proc.returncode != 0 or not _usable_thumbnail(temp):
                 raise RuntimeError("Could not extract a video thumbnail")
             os.replace(temp, target)
             return target
@@ -115,7 +124,7 @@ async def _extract(source: Path, target: Path, duration: float | None, ffmpeg: s
 async def get_thumbnail(data_path: Path, blob_id: str, source_relative: str, duration: float | None, ffmpeg: str) -> Path:
     relative = thumbnail_relative(blob_id)
     target = confined(data_path, *relative.split("/"))
-    if target.is_file() and target.stat().st_size >= 4 and _is_jpeg(target):
+    if _usable_thumbnail(target):
         return target
     task = _flights.get(relative)
     if task is None:
