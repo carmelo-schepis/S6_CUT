@@ -420,8 +420,8 @@ def probe(path: Path, settings: Settings, *, max_seconds: int | None = None) -> 
         duration = float(payload.get("format", {}).get("duration") or (video or {}).get("duration") or 0)
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise MediaError("FFprobe returned malformed media metadata") from exc
-    if not video or duration <= 0:
-        raise MediaError("The source does not contain a readable video stream")
+    if not video or not math.isfinite(duration) or duration <= 0:
+        raise MediaError("The source does not contain a readable video stream with a finite, positive duration")
     duration_limit = settings.max_source_seconds if max_seconds is None else max_seconds
     if duration > duration_limit:
         raise MediaError(f"Source duration {duration:.1f}s exceeds the configured {duration_limit}-second limit; choose Long form for sources up to {settings.max_long_source_seconds}s." if max_seconds is None else f"Source duration {duration:.1f}s exceeds the configured {duration_limit}-second limit")
@@ -458,8 +458,8 @@ def probe_audio(path: Path, settings: Settings) -> dict[str, Any]:
         duration = float(payload.get("format", {}).get("duration") or (audio or {}).get("duration") or 0)
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise MediaError("FFprobe returned malformed audio metadata") from exc
-    if not audio or duration <= 0:
-        raise MediaError("Narration does not contain a readable audio stream")
+    if not audio or not math.isfinite(duration) or duration <= 0:
+        raise MediaError("Narration does not contain a readable audio stream with a finite, positive duration")
     return {"duration": duration, "audio_codec": audio.get("codec_name")}
 
 
