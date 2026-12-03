@@ -9,10 +9,15 @@
  */
 import type { DownloadProgress, Job } from "./types";
 
+function safeByteCount(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  const safe = safeByteCount(bytes);
+  if (safe < 1024 * 1024) return `${Math.round(safe / 1024)} KB`;
+  if (safe < 1024 * 1024 * 1024) return `${(safe / 1024 / 1024).toFixed(1)} MB`;
+  return `${(safe / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
 /** Sentence-case a single engine enum value (`stopped_partial` → `Stopped partial`). */
@@ -72,11 +77,13 @@ export function downloadFacts(download: DownloadProgress): DownloadFacts {
     ? null
     : Math.max(0, Math.min(100, download.percent));
   const downloaded = formatBytes(download.downloadedBytes);
+  const totalBytes = safeByteCount(download.totalBytes);
+  const speed = safeByteCount(download.speedBytesPerSecond);
   return {
     phase: downloadPhaseLabel(download.phase),
     percent,
-    transferred: download.totalBytes ? `${downloaded} of ${formatBytes(download.totalBytes)}` : downloaded,
-    speed: download.speedBytesPerSecond ? `${formatBytes(download.speedBytesPerSecond)}/s` : null,
+    transferred: totalBytes > 0 ? `${downloaded} of ${formatBytes(totalBytes)}` : downloaded,
+    speed: speed > 0 ? `${formatBytes(speed)}/s` : null,
     eta: formatEta(download.etaSeconds),
     lastProgressAt: download.lastProgressAt,
     message: download.message?.trim() || null,
