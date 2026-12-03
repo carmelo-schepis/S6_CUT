@@ -492,6 +492,36 @@ def test_music_upload_accepts_requested_count_beyond_source_capacity(monkeypatch
     assert saved["private"]["source_metadata"]["duration"] == 256.9
 
 
+def test_clip_api_rejects_non_finite_source_duration_before_queueing(monkeypatch, tmp_path: Path) -> None:
+    from engine import app as app_module
+
+    saved: dict[str, object] = {}
+    monkeypatch.setattr(app_module, "settings", replace(app_module.settings, data_path=tmp_path))
+    monkeypatch.setattr(app_module, "validate_video_upload", lambda *args, **kwargs: {
+        "duration": float("nan"), "width": 320, "height": 180, "audio": True,
+    })
+    monkeypatch.setattr(app_module.db, "save_project", lambda project: saved.update(project=project))
+    monkeypatch.setattr(app_module.db, "save_job", lambda job, private=None: saved.update(job=job, private=private))
+
+    async def enqueue(_: str) -> None:
+        raise AssertionError("enqueue must not run when batch duration is invalid")
+
+    async def stream_upload(upload, destination: Path, _max_bytes: int) -> tuple[int, str]:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        payload = await upload.read()
+        destination.write_bytes(payload)
+        return len(payload), "b" * 64
+
+    monkeypatch.setattr(app_module, "_stream_upload", stream_upload)
+    monkeypatch.setattr(app_module.manager, "enqueue", enqueue)
+    source_dir = tmp_path / "jobs"
+    response = client.post("/api/v1/jobs/clip", files={"file": ("clip.mp4", b"fixture", "video/mp4")}, data={"count": "2"})
+    assert response.status_code == 422, response.text
+    assert "duration" in response.json()["detail"].casefold()
+    assert "project" not in saved
+    assert list(source_dir.rglob("source.*")) == []
+
+
 def test_project_name_normalization_has_safe_fallbacks() -> None:
     assert _project_name("  QA Browser Test  ", "Fallback") == "QA Browser Test"
     assert _project_name("\t\n", "Generated source") == "Generated source"
