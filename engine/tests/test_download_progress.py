@@ -110,6 +110,40 @@ def test_progress_parser_preserves_unknown_length() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "download:downloading|1e309|1000|NA|100|9|10.0%",
+        "download:downloading|-100|1000|NA|NA|NA|50%",
+    ],
+)
+def test_progress_parser_rejects_corrupt_byte_counts(line: str) -> None:
+    assert _parse_download_line(line) is None
+
+
+def test_progress_parser_drops_overflowing_total_but_keeps_downloaded_bytes() -> None:
+    parsed = _parse_download_line("download:downloading|1048576|1e309|NA|512000|NA|10.0%")
+    assert parsed is not None
+    assert parsed["downloaded_bytes"] == 1048576
+    assert parsed["total_bytes"] is None
+
+
+def test_corrupt_progress_line_does_not_abort_youtube_download(tmp_path: Path, settings) -> None:
+    executable = fake_downloader(tmp_path, """
+        print('download:downloading|1e309|1000|NA|100|9|10.0%', flush=True)
+        time.sleep(.1)
+        print('download:downloading|1000|1000|NA|200|0|100.0%', flush=True)
+        Path('source-fixture.mp4').write_bytes(b'video')
+    """)
+    updates: list[dict[str, object]] = []
+    result = _run_ytdlp_download(
+        [str(executable)], tmp_path, replace(settings, ytdlp_connect_timeout=1, ytdlp_inactivity_timeout=2),
+        progress_callback=updates.append,
+    )
+    assert result == [tmp_path / "source-fixture.mp4"]
+    assert [item.get("downloaded_bytes") for item in updates if "downloaded_bytes" in item] == [0, 1000]
+
+
 def test_download_reports_real_bytes_and_completion(tmp_path: Path, settings) -> None:
     executable = fake_downloader(tmp_path, """
         print('download:downloading|100|1000|NA|100|9|10.0%', flush=True)

@@ -579,15 +579,36 @@ def _parse_download_line(line: str) -> dict[str, Any] | None:
         except ValueError:
             return None
 
-    downloaded_value = number(downloaded)
-    # An estimate is useful for yt-dlp's own percentage, but is not presented
-    # as a confirmed total to users.
-    total_value = number(total)
+    def byte_count(value: str) -> int | None:
+        parsed = number(value)
+        if parsed is None:
+            return 0
+        if not math.isfinite(parsed) or parsed < 0:
+            return None
+        try:
+            return int(parsed)
+        except OverflowError:
+            return None
+
+    def optional_byte_total(value: str) -> int | None:
+        parsed = number(value)
+        if parsed is None:
+            return None
+        if not math.isfinite(parsed) or parsed < 0:
+            return None
+        try:
+            return int(parsed)
+        except OverflowError:
+            return None
+
+    downloaded_bytes = byte_count(downloaded)
+    if downloaded_bytes is None:
+        return None
     speed_value = number(speed)
     eta_value = number(eta)
     return {
-        "status": status, "downloaded_bytes": int(downloaded_value or 0),
-        "total_bytes": int(total_value) if total_value is not None else None,
+        "status": status, "downloaded_bytes": downloaded_bytes,
+        "total_bytes": optional_byte_total(total),
         "speed_bytes_per_second": speed_value, "eta_seconds": eta_value,
         "percent": number(percent.rstrip("%")),
     }
