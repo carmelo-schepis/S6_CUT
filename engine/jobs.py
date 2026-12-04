@@ -3026,19 +3026,25 @@ class JobManager:
             self._save(job)
             return
         if job.clips:
+            timeline_duration = float(metadata["duration"])
             if "trim_start" in private:
                 requested_start = float(private["trim_start"])
                 requested_end = private.get("trim_end")
-                if requested_start < 0 or requested_start >= float(metadata["duration"]):
-                    raise MediaError(f"Start trim must fall within the {float(metadata['duration']):.2f}-second source")
-                resolved_end = float(metadata["duration"]) if requested_end is None else float(requested_end)
-                if resolved_end <= requested_start or resolved_end > float(metadata["duration"]):
-                    raise MediaError(f"End trim must be greater than start and within the {float(metadata['duration']):.2f}-second source")
+                if not math.isfinite(requested_start) or requested_start < 0 or requested_start >= timeline_duration:
+                    raise MediaError(f"Start trim must fall within the {timeline_duration:.2f}-second source")
+                resolved_end = timeline_duration if requested_end is None else float(requested_end)
+                if not math.isfinite(resolved_end) or resolved_end <= requested_start or resolved_end > timeline_duration:
+                    raise MediaError(f"End trim must be greater than start and within the {timeline_duration:.2f}-second source")
                 if len(job.clips) != 1:
                     raise MediaError("A source trim can only be applied to its single editor clip")
                 job.clips[0] = job.clips[0].model_copy(update={"start": requested_start, "end": resolved_end, "duration": resolved_end - requested_start})
-            elif any(clip.start < 0 or clip.end <= clip.start or clip.end > float(metadata["duration"]) for clip in job.clips):
-                raise MediaError("A persisted fast-cut window falls outside the validated source timeline")
+            else:
+                for clip in job.clips:
+                    start, end = float(clip.start), float(clip.end)
+                    if not math.isfinite(start) or not math.isfinite(end):
+                        raise MediaError(f"Clip {clip.index} has a non-finite saved boundary; retry planning before rendering")
+                    if start < 0 or end <= start or end > timeline_duration:
+                        raise MediaError("A persisted fast-cut window falls outside the validated source timeline")
             job.total_items = len(job.clips)
             self._save(job, private)
         if not job.clips:
