@@ -30,6 +30,16 @@ def normalize(value: str) -> str:
     return " ".join(TOKEN_RE.findall(value.casefold()))
 
 
+def _normalized_tag_in_query(tag: str, query: str) -> bool:
+    """Match multi-word tags as phrases; single-token tags as whole query words."""
+    normalized = normalize(tag)
+    if not normalized:
+        return False
+    if " " in normalized:
+        return normalized in query
+    return normalized in query.split()
+
+
 @dataclass(frozen=True)
 class ResolvedVisual:
     label: str
@@ -169,7 +179,7 @@ class LibraryRules:
                 continue
             phrases = [*asset.triggers, *asset.aliases]
             exact = [phrase for phrase in phrases if normalize(phrase) and normalize(phrase) in query]
-            tag_hits = [tag for tag in asset.tags if normalize(tag) in query.split()]
+            tag_hits = [tag for tag in asset.tags if _normalized_tag_in_query(tag, query)]
             title_hit = normalize(asset.title) in query and bool(normalize(asset.title))
             score = len(exact) * 45 + len(tag_hits) * 12 + (20 if title_hit else 0)
             if score > 0:
