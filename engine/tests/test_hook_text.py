@@ -48,6 +48,17 @@ def test_normalize_hook_rejects_invalid_lengths_and_urls_or_tags():
     assert normalize_hook_text("Visit example.com for context today") is None
 
 
+def test_normalize_hook_allows_domain_mentions_that_are_not_urls():
+    """Bare TLD tokens in transcript-grounded prose must not be mistaken for links."""
+    assert normalize_hook_text(
+        "The word studio.io mentioned in transcript is fine today",
+    ) == "The word studio.io mentioned in transcript is fine today"
+    assert normalize_hook_text(
+        "Most people ignore the a.co domain in speech here today",
+    ) == "Most people ignore the a.co domain in speech here today"
+    assert normalize_hook_text("Visit example.com/deep/path for context today") is None
+
+
 def test_normalize_hook_rejects_emoji_and_non_latin_glyphs():
     assert normalize_hook_text("The quiet moment changes everything 🙂") is None
     assert normalize_hook_text("Что меняет этот неожиданный ответ?") is None
