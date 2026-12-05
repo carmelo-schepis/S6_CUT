@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DownloadProgress, Job } from "./types";
-import { downloadFacts, downloadPhaseLabel, formatEta, formatSeconds, groupWarnings, jobFacts, statesCount } from "./status-format";
+import { downloadFacts, downloadPhaseLabel, formatBytes, formatEta, formatSeconds, groupWarnings, jobFacts, statesCount } from "./status-format";
 
 const download: DownloadProgress = {
   downloadedBytes: 148_100_000,
@@ -65,7 +65,22 @@ describe("groupWarnings", () => {
   });
 });
 
+describe("formatBytes", () => {
+  it("never renders NaN or Infinity in byte labels", () => {
+    expect(formatBytes(Number.NaN)).toBe("0 KB");
+    expect(formatBytes(Number.POSITIVE_INFINITY)).toBe("0 KB");
+    expect(formatBytes(-1)).toBe("0 KB");
+  });
+});
+
 describe("downloadFacts", () => {
+  it("sanitizes non-finite byte counters before formatting", () => {
+    const facts = downloadFacts({ ...download, downloadedBytes: Number.NaN, totalBytes: Number.NaN, speedBytesPerSecond: Number.NaN });
+    expect(facts.transferred).toBe("0 KB");
+    expect(facts.speed).toBeNull();
+    expect(facts.transferred).not.toMatch(/NaN/i);
+  });
+
   it("returns discrete values rather than one concatenated sentence", () => {
     const facts = downloadFacts(download);
     expect(facts.transferred).toBe("141.2 MB of 141.2 MB");
