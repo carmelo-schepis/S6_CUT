@@ -1103,13 +1103,13 @@ class JobManager:
                 decoded_ends.append(end)
         duration = max(decoded_ends, default=0.0)
         if music or narration:
-            total = source_duration if source_duration is not None else duration
-            if not math.isfinite(total) or total <= 0:
-                total = duration if duration > 0 else 0.0
-            coverage = min(100.0, duration / total * 100) if total > 0 and duration > 0 else 0.0
             subject = "narration" if narration else "music"
             note = "" if narration else "; lyric coverage is not guaranteed"
-            return f"{len(words)} {subject} word timings · decoded through {duration:.0f}s of {total:.0f}s ({coverage:.0f}% timeline){note}"
+            detail = f"{len(words)} {subject} word timings · decoded through {duration:.0f}s"
+            if source_duration is None or not math.isfinite(source_duration) or source_duration <= 0:
+                return f"{detail} (timeline coverage unavailable){note}"
+            coverage = min(100.0, duration / source_duration * 100) if duration > 0 else 0.0
+            return f"{detail} of {source_duration:.0f}s ({coverage:.0f}% timeline){note}"
         if segments:
             return f"{len(segments)} segments · {duration:.0f}s processed"
         return f"{len(words)} words · {duration:.0f}s processed"

@@ -47,14 +47,22 @@ def test_transcript_detail_ignores_non_finite_word_ends_for_checklist_copy() -> 
     assert JobManager._transcript_detail(corrupt_words, music=True, source_duration=120.0) == (
         "3 music word timings · decoded through 1s of 120s (1% timeline); lyric coverage is not guaranteed"
     )
-    assert JobManager._transcript_detail(corrupt_words, narration=True, source_duration=math.nan) == (
-        "3 narration word timings · decoded through 1s of 1s (100% timeline)"
+    assert JobManager._transcript_detail({"words": [{"end": math.nan}, {"end": math.inf}]}, music=True, source_duration=120.0) == (
+        "2 music word timings · decoded through 0s of 120s (0% timeline); lyric coverage is not guaranteed"
     )
     corrupt_segments = {
         "words": [{"end": math.nan}, {"end": 1.5}],
         "segments": [{"start": 0.0, "end": 2.0, "text": "ok"}],
     }
     assert JobManager._transcript_detail(corrupt_segments) == "1 segments · 2s processed"
+
+
+@pytest.mark.parametrize("source_duration", [None, 0.0, -1.0, math.nan, math.inf])
+def test_transcript_detail_reports_unavailable_coverage_without_a_valid_source_duration(source_duration: float | None) -> None:
+    transcript = {"words": [{"end": 1.4}]}
+    assert JobManager._transcript_detail(transcript, narration=True, source_duration=source_duration) == (
+        "1 narration word timings · decoded through 1s (timeline coverage unavailable)"
+    )
 
 
 SAMPLE_WORDS = [
