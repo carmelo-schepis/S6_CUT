@@ -1394,6 +1394,15 @@ class JobManager:
         return self.db.publish_clip_output(job, clip, asset, relative, output.stat().st_size, private=private)
 
     def _download_progress(self, job: Job, private: dict[str, Any], update: dict[str, Any]) -> None:
+        current = self.db.get_job(job.id)
+        if not current:
+            return
+        if self._project_is_deleting(job.project_id):
+            return
+        # A downloader may emit one more progress line after Stop & keep; ignore
+        # it so the UI keeps the stopped_partial row instead of a live download.
+        if current.state == "cancelled_kept" and not (private or {}).get("retry_import"):
+            return
         previous = job.download_progress
         phase = str(update.get("phase") or "downloading")
         downloaded = int(update.get("downloaded_bytes") or (previous.downloaded_bytes if previous else 0))
