@@ -167,6 +167,36 @@ def test_missing_step_reports_a_customer_safe_message(tmp_path_local: Path) -> N
     assert raised.value.job_id == job.id and raised.value.step_id == "plan"
 
 
+def test_migration_13_clears_fast_checklist_misshape_on_high_volume_smart_long_jobs(tmp_path_local: Path) -> None:
+    """Migration 8 reshaped long jobs onto the fast checklist; HV Smart landscape is the exception."""
+    db, manager = _cluster(tmp_path_local)
+    smart_ids = {step.id for step in manager._smart_steps(False)}
+    db.save_project(Project(
+        id="p-hv-long", name="High volume long", mode="clip", style="funny", state="failed",
+        source_name="source.mp4", source_kind="youtube", requested_count=500, content_format="long",
+        batch_mode="high_volume",
+    ))
+    job = Job(
+        id="j-hv-broken", project_id="p-hv-long", mode="clip", state="failed", stage="failed",
+        stage_label="Project failed", progress=0, style="funny", processing_mode="smart",
+        content_format="long", batch_mode="high_volume", requested_count=500,
+        steps=manager._smart_steps(False), clips=[], beats=[], warnings=[],
+    )
+    private = {"batch_mode": "high_volume", "content_format": "long", "processing_mode": "smart", "count": 500}
+    db.save_job(job, private)
+
+    with db._connect() as connection:
+        connection.execute("DELETE FROM schema_migrations WHERE version IN (8, 13)")
+
+    upgraded = Database(db.path)
+    cleared = upgraded.get_job("j-hv-broken")
+    assert cleared is not None and cleared.steps == []
+
+    manager._reconcile_steps(cleared, private)
+    assert {step.id for step in cleared.steps} == smart_ids
+    assert manager._required_step_ids(cleared, private) == smart_ids
+
+
 def test_migration_reshapes_a_mismatched_row_and_spares_complete_jobs(tmp_path_local: Path) -> None:
     db, manager = _cluster(tmp_path_local)
     smart_steps = manager._smart_steps(False)

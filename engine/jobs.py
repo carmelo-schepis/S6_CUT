@@ -342,15 +342,22 @@ def uses_fast_pipeline(processing_mode: str | None, content_format: str | None) 
     return content_format == "long" or processing_mode == "fast"
 
 
-def job_uses_fast_pipeline(job: Job, private: dict[str, Any]) -> bool:
-    if job.source_profile == "music":
-        return False
-    high_volume_smart_landscape = (
+FAST_PIPELINE_STEP_IDS = frozenset({"source", "probe", "plan", "render", "verify", "ready"})
+
+
+def high_volume_smart_landscape(job: Job, private: dict[str, Any]) -> bool:
+    """Smart long-form batches above the standard cap keep transcript planning."""
+    return (
         private.get("batch_mode", job.batch_mode) == "high_volume"
         and job_content_format(job, private) == "long"
         and job_processing_mode(job, private) == "smart"
     )
-    return uses_fast_pipeline(job_processing_mode(job, private), job_content_format(job, private)) and not high_volume_smart_landscape
+
+
+def job_uses_fast_pipeline(job: Job, private: dict[str, Any]) -> bool:
+    if job.source_profile == "music":
+        return False
+    return uses_fast_pipeline(job_processing_mode(job, private), job_content_format(job, private)) and not high_volume_smart_landscape(job, private)
 
 
 def _assign_music_treatments(job: Job, private: dict[str, Any], save) -> None:
