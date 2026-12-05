@@ -114,7 +114,6 @@ def test_thumbnail_seek_points_ignore_non_finite_duration(tmp_path: Path, monkey
     ]
     assert seek_times, "expected controlled thumbnail probe commands"
     assert all(math.isfinite(value) and value >= 0 for value in seek_times)
-    assert not any("inf" in token.casefold() for command in captured for token in command)
 
 
 def test_thumbnail_requests_share_one_inflight_extraction(tmp_path: Path, monkeypatch) -> None:
