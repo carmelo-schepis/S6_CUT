@@ -33,6 +33,9 @@ def test_missing_disabled_and_legacy_settings_are_disabled() -> None:
 
 def test_short_occurrence_uses_selected_end_relative_lead_and_output_time() -> None:
     assert schedule_subscribe_animation(120, config=ON) == ((115.0, 4.0),)
+    # Job private JSON can store lead seconds as JSON floats after round-trips.
+    assert schedule_subscribe_animation(120, config={**ON, "short_form_lead_seconds": 5.0}) == ((115.0, 4.0),)
+    assert schedule_subscribe_animation(120, config={**ON, "short_form_lead_seconds": 10.0}) == ((110.0, 4.0),)
     assert schedule_subscribe_animation(120, config={**ON, "short_form_lead_seconds": 10}) == ((110.0, 4.0),)
     assert schedule_subscribe_animation(12, config=ON) == ((7.0, 4.0),)
     # The caller passes the trimmed/output duration, never the absolute source end.
