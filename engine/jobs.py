@@ -65,6 +65,18 @@ def _music_transcription_duration(video_duration: float, has_selected_track: boo
 
 
 
+def _validate_speech_timeline(clips: list[Clip], planning_duration: float) -> None:
+    """Validate speech clip windows against the probed source timeline."""
+    if not math.isfinite(planning_duration) or planning_duration <= 0:
+        raise MediaError("Source duration must be a finite positive number")
+    for clip in clips:
+        start, end = float(clip.start), float(clip.end)
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise MediaError(f"Clip {clip.index} has a non-finite saved boundary; retry planning before rendering")
+        if start < 0 or end > planning_duration + 1e-6 or end <= start:
+            raise MediaError(f"Clip {clip.index} falls outside the source timeline")
+
+
 def _validate_music_windows(
     clips: list[Clip], planning_duration: float, minimum: float, maximum: float, *,
     allow_identical: bool = True,
@@ -1982,6 +1994,15 @@ class JobManager:
         distinct = len({(float(item.start), float(item.end)) for item in job.clips})
         self.complete_step(job, "boundaries", detail=f"{distinct} music boundaries verified", private=private)
 
+    def _verify_speech_boundaries(self, job: Job, private: dict[str, Any], planning_duration: float) -> None:
+        self.start_step(job, "boundaries", detail="Verifying clip boundaries against the source timeline", label="Verifying clip boundaries", progress=36, private=private)
+        try:
+            _validate_speech_timeline(job.clips, planning_duration)
+        except MediaError as exc:
+            self.fail_step(job, "boundaries", detail=str(exc), private=private)
+            raise
+        self.complete_step(job, "boundaries", detail=f"{len(job.clips)} boundaries verified", private=private)
+
     def _repair_saved_music_plan(self, job: Job, private: dict[str, Any], words: list[dict[str, Any]], planning_duration: float) -> None:
         """Reconcile a saved 'Keep voice, replace background music' plan.
 
@@ -2821,12 +2842,8 @@ class JobManager:
             job.planned_count = len(clips)
             self._save(job, private)
             self.complete_step(job, "select", detail=f"{len(clips)} moments selected", private=private)
-            if profile != "music":
-                self.start_step(job, "boundaries", detail="Verifying clip boundaries against the source timeline", label="Verifying clip boundaries", progress=36, private=private)
-                for clip in clips:
-                    if clip.start < 0 or clip.end > float(metadata["duration"]) + 1e-6 or clip.end <= clip.start:
-                        raise MediaError(f"Clip {clip.index} falls outside the source timeline")
-                self.complete_step(job, "boundaries", detail=f"{len(clips)} boundaries verified", private=private)
+        if profile != "music" and job.clips:
+            self._verify_speech_boundaries(job, private, planning_duration)
         if profile == "music" and job.clips:
             self._verify_music_boundaries(
                 job, private, planning_duration, allow_identical=not preserve_voice,
