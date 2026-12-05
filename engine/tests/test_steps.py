@@ -742,6 +742,59 @@ def test_pause_preserves_active_step(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert result.steps[0].status == "pending"
 
 
+def test_stale_ytdlp_progress_after_stop_keep_cannot_overwrite_stopped_download(tmp_path: Path) -> None:
+    """A late yt-dlp callback must not replace stop-keep's stopped_partial progress.
+
+    Stop & keep persists ``cancelled_kept`` and a ``stopped_partial`` download row.
+    The downloader can still emit one more progress line; without a guard,
+    ``_download_progress`` rewrote the row back to ``downloading`` even though
+    ``_save`` kept the terminal job state — the workspace looked like the import
+    was running again after the customer stopped it.
+    """
+    from engine.models import DownloadProgress
+
+    test_db, test_manager = _cluster(tmp_path)
+    _project(test_db, "stop-dl-proj")
+    job = Job(
+        id="stop-dl-job", project_id="stop-dl-proj", mode="clip", state="active", stage="source",
+        stage_label="Downloading YouTube source", progress=8, style="educational",
+        steps=test_manager._fast_steps(),
+        download_progress=DownloadProgress(
+            downloaded_bytes=500_000, total_bytes=1_000_000, percent=50.0, phase="downloading",
+            message="Downloading",
+        ),
+    )
+    private = {"url": "https://www.youtube.com/watch?v=8xEuFQz4E4A"}
+    test_db.save_job(job, private)
+
+    stopped = asyncio.run(test_manager.control("stop-dl-job", "stop-keep"))
+    assert stopped.state == "cancelled_kept"
+    assert stopped.download_progress is not None
+    assert stopped.download_progress.phase == "stopped_partial"
+
+    job = test_db.get_job("stop-dl-job")
+    assert job is not None
+    private = test_db.get_job_private("stop-dl-job")
+    test_manager._download_progress(
+        job,
+        private,
+        {
+            "phase": "downloading",
+            "downloaded_bytes": 900_000,
+            "total_bytes": 1_000_000,
+            "percent": 90.0,
+            "message": "Late callback",
+        },
+    )
+
+    after = test_db.get_job("stop-dl-job")
+    assert after is not None
+    assert after.state == "cancelled_kept"
+    assert after.download_progress is not None
+    assert after.download_progress.phase == "stopped_partial"
+    assert after.download_progress.percent == pytest.approx(50.0)
+
+
 def test_stop_keep_skips_pending_and_preserves_terminal(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     test_db, test_manager = _cluster(tmp_path)
     _control_job(test_db, test_manager, "stop-keep-ck")
