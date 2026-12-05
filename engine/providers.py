@@ -420,9 +420,7 @@ class ProfileService:
         if openrouter_on and key:
             async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
                 try:
-                    profile.text_status = "connected"
-                    self.db.save_profile(profile)
-                    models = await self.openrouter_models()
+                    models = await self._fetch_openrouter_models(key, None)
                     profile.text_last_checked_at = now_iso()
                     if not any(item.id == profile.text_model_id for item in models):
                         profile.text_status, profile.text_message = "unavailable", "The configured OpenRouter text model is unavailable"

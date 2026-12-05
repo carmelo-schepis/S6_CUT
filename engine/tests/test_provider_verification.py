@@ -166,3 +166,66 @@ def test_legacy_secret_is_removed_without_removing_openrouter(tmp_path: Path):
     assert migrated.secrets(profile.id) == {"openrouterKey": "openrouter-secret"}
     record = db.get_profile(profile.id)
     assert record and b"legacy-secret" not in (record[1] or b"")
+
+
+def test_unselected_profile_verification_uses_its_own_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    db = Database(tmp_path / "s6-cut.sqlite3")
+    service = ProfileService(db, SecretVault(tmp_path / "secrets" / "instance.key"))
+    # Selected profile has no OpenRouter key at all; secondary profile has a valid key.
+    service.save(ProfileInput(name="Selected local", text_model_id="openai/test", selected=True))
+    secondary = service.save(ProfileInput(
+        name="Secondary OpenRouter", text_model_id="openai/test",
+        openrouter_key="secondary-key", selected=False,
+    ))
+    seen_auth: list[tuple[str, str | None]] = []
+
+    class RecordingClient:
+        def __init__(self, **_: object):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_: object):
+            return None
+
+        async def get(self, url: str, *, headers=None, **__: object):
+            seen_auth.append(("GET", (headers or {}).get("Authorization")))
+            return FakeResponse(200, {"data": [{"id": "openai/test", "architecture": {"output_modalities": ["text"]}}]})
+
+        async def post(self, url: str, *, headers=None, **__: object):
+            seen_auth.append(("POST", (headers or {}).get("Authorization")))
+            return FakeResponse(200, {"choices": [{"message": {"content": '{"ok":true}'}}]})
+
+    monkeypatch.setattr("engine.providers.httpx.AsyncClient", RecordingClient)
+    result = run_test(service, secondary.id)
+    assert result.text_status == "connected"
+    assert result.status == "connected"
+    assert seen_auth == [("GET", "Bearer secondary-key"), ("POST", "Bearer secondary-key")]
+
+
+def test_profile_verification_does_not_persist_connected_before_probe_completes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    service, profile_id = make_service(tmp_path)
+    observed_status_during_probe: list[str] = []
+
+    class InspectingClient:
+        def __init__(self, **_: object):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_: object):
+            return None
+
+        async def get(self, *_: object, **__: object):
+            current = service.db.get_profile(profile_id)
+            assert current is not None
+            observed_status_during_probe.append(current[0].text_status)
+            return FakeResponse(401, {"error": "unauthorized"})
+
+    monkeypatch.setattr("engine.providers.httpx.AsyncClient", InspectingClient)
+    result = run_test(service, profile_id)
+    assert result.text_status == "invalid_credentials"
+    assert observed_status_during_probe == ["configured"]
+
