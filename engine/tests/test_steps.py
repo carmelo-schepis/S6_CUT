@@ -908,6 +908,41 @@ def test_tolerate_full_enqueue_waits_for_capacity_instead_of_dropping(tmp_path: 
     assert "recovered-job" in test_manager._pending_order
 
 
+def test_busy_job_lock_requeues_instead_of_dropping_the_checkpoint(tmp_path: Path) -> None:
+    """A duplicate queue entry can arrive while the owning worker still holds the job lock.
+
+    Resume-while-paused is the usual cause: the paused worker keeps the lock in
+    ``_cooperate``, ``resume`` enqueues the same id, and a second worker must not
+    consume that entry and return without putting the id back.
+    """
+    test_db, test_manager = _cluster(tmp_path)
+    _project(test_db, "lock-busy-proj")
+    test_db.save_job(
+        Job(
+            id="lock-busy", project_id="lock-busy-proj", mode="clip", processing_mode="fast",
+            state="queued", stage="queued", stage_label="Queued", progress=0, style="educational",
+        ),
+        {"processing_mode": "fast"},
+    )
+    lock = test_manager.job_locks["lock-busy"]
+    assert lock.acquire(blocking=False)
+
+    async def exercise() -> None:
+        test_manager._loop = asyncio.get_running_loop()
+        await asyncio.to_thread(test_manager._process, "lock-busy")
+        await asyncio.sleep(0)
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        lock.release()
+
+    assert test_db.get_job("lock-busy") is not None
+    assert test_db.get_job("lock-busy").state == "queued"
+    assert "lock-busy" in test_manager._queued_ids
+    assert "lock-busy" in test_manager._pending_order
+
+
 def test_switch_fast_queue_full_leaves_original_untouched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     test_db, test_manager = _cluster(tmp_path)
     source = tmp_path / "queue-source.mp4"
