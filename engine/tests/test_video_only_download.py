@@ -124,6 +124,13 @@ def test_signed_job_mp4_route_serves_only_confined_valid_links(tmp_path: Path, m
     assert response.status_code == 200
     assert response.content == b"route fixture"
 
+    padded = client.get(
+        f"/api/v1/files/{relative}",
+        params={"expires": expires, "signature": signature + "=" * ((4 - len(signature) % 4) % 4)},
+    )
+    assert padded.status_code == 200
+    assert padded.content == b"route fixture"
+
     tampered = client.get(f"/api/v1/files/{relative}", params={"expires": expires, "signature": "invalid"})
     assert tampered.status_code == 403
     traversal = client.get("/api/v1/files/jobs/%2e%2e/outside.mp4", params={"expires": expires, "signature": signature})
