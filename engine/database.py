@@ -347,6 +347,32 @@ class Database:
                     asset["videoOverlayEligible"] = False
                     db.execute("UPDATE assets SET payload=? WHERE id=?", (json.dumps(asset, separators=(",", ":")), row["id"]))
             db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(12,?)", (stamp,))
+        if version < 13 or 13 not in applied_versions:
+            # Migration 8 reshaped every non-complete long-form clip job onto the
+            # six-step fast checklist. High-volume Smart landscape jobs are an
+            # exception: they still run transcript planning locally. Clearing the
+            # mismatched fast checklist lets reconcile rebuild the smart steps.
+            from .jobs import FAST_PIPELINE_STEP_IDS, high_volume_smart_landscape
+            from .models import Job
+
+            for row in db.execute("SELECT id, payload, private_payload FROM jobs").fetchall():
+                try:
+                    job = Job.model_validate_json(row["payload"])
+                    private = json.loads(row["private_payload"] or "{}")
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if not isinstance(private, dict):
+                    private = {}
+                if job.mode != "clip" or job.state == "complete" or not high_volume_smart_landscape(job, private):
+                    continue
+                if {step.id for step in job.steps} != FAST_PIPELINE_STEP_IDS:
+                    continue
+                job.steps = []
+                db.execute(
+                    "UPDATE jobs SET payload=? WHERE id=?",
+                    (Database._json(job), row["id"]),
+                )
+            db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(13,?)", (now_iso(),))
 
     @staticmethod
     def _json(model: BaseModel) -> str:
