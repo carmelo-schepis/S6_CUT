@@ -104,6 +104,20 @@ def test_probe_exposes_non_square_sample_aspect_ratio(monkeypatch: pytest.Monkey
     assert probe(tmp_path / "anamorphic.mp4", settings)["sample_aspect_ratio"] == pytest.approx(8 / 3)
 
 
+def test_probe_rejects_non_finite_sample_aspect_ratio_from_ffprobe(monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path) -> None:
+    import json
+    import math
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(media_module, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=json.dumps({
+        "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "sample_aspect_ratio": "nan/1", "avg_frame_rate": "30/1"}],
+        "format": {"duration": "2"},
+    })))
+    metadata = probe(tmp_path / "broken-sar.mp4", settings)
+    assert metadata["sample_aspect_ratio"] == 1.0
+    assert math.isfinite(metadata["sample_aspect_ratio"])
+
+
 def test_rotation_from_stream() -> None:
     # No rotation
     assert _rotation_from_stream({"codec_type": "video"}) == 0
