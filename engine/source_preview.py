@@ -21,6 +21,8 @@ from .media import MediaError, _metadata_text, run
 PREVIEW_NAME = "preview.jpg"
 _RAW_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 _PREVIEW_WIDTH = 640
+# ffprobe can emit a handful of bytes that still begin with the JPEG SOI marker.
+_MIN_PUBLISHED_PREVIEW_BYTES = 256
 # A raw still that ffmpeg could not read is retried only after it changes, so a
 # corrupt thumbnail never makes every status poll spawn another ffmpeg.
 _failed: dict[str, tuple[int, int]] = {}
@@ -59,6 +61,14 @@ def _is_jpeg(path: Path) -> bool:
         return False
 
 
+def _usable_preview(path: Path) -> bool:
+    """True when the still is large enough to be a real ffmpeg JPEG, not SOI-only junk."""
+    try:
+        return path.is_file() and path.stat().st_size >= _MIN_PUBLISHED_PREVIEW_BYTES and _is_jpeg(path)
+    except OSError:
+        return False
+
+
 def _encode(command_input: list[str], preview: Path, ffmpeg: str) -> bool:
     temp = preview.with_name(preview.stem + ".tmp.jpg")
     temp.unlink(missing_ok=True)
@@ -66,7 +76,7 @@ def _encode(command_input: list[str], preview: Path, ffmpeg: str) -> bool:
                "-frames:v", "1", "-vf", f"scale='min({_PREVIEW_WIDTH},iw)':-2", "-q:v", "4", "-f", "image2", str(temp)]
     try:
         run(command, timeout=20)
-        if not temp.is_file() or temp.stat().st_size <= 0 or not _is_jpeg(temp):
+        if not _usable_preview(temp):
             return False
         os.replace(temp, preview)
         return True
@@ -78,7 +88,7 @@ def _encode(command_input: list[str], preview: Path, ffmpeg: str) -> bool:
 
 def has_preview(preview: Path) -> bool:
     try:
-        return preview.is_file() and not preview.is_symlink() and preview.stat().st_size > 0
+        return not preview.is_symlink() and _usable_preview(preview)
     except OSError:
         return False
 
