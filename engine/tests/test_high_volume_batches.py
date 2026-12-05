@@ -315,6 +315,81 @@ def test_recovered_high_volume_job_reuses_its_persisted_source_windows(monkeypat
     assert db.get_job_private(job.id)["count"] == 500
 
 
+def test_resolve_batch_target_honors_float_effective_target_from_private_checkpoint(tmp_path: Path) -> None:
+    """JSON numbers and merged checkpoints may store effective_target as 3.0.
+
+    Recovery must not reinterpret that as a missing cap and re-resolve back to 500.
+    """
+    _, manager, _ = _manager(tmp_path)
+    job = Job(
+        id="float-target-job", project_id="float-target-project", mode="clip", state="recovered",
+        stage="render", stage_label="Recovered", progress=1, style="serious",
+        requested_count=500, batch_mode="high_volume", effective_target=3,
+    )
+    private = {"count": 500, "batch_mode": "high_volume", "effective_target": 3.0}
+    target = manager._resolve_batch_target(job, private, 100.0)
+    assert target == 3
+    assert private.get("effective_target") == 3.0
+
+
+def test_recovered_high_volume_job_honors_float_effective_target_in_private(monkeypatch, tmp_path: Path) -> None:
+    """Full fast-path recovery must reuse persisted windows when the cap is 3.0."""
+    from engine import jobs as jobs_module
+    from engine import media as media_module
+
+    db, manager, settings = _manager(tmp_path)
+    project = Project(
+        id="float-recovered-project", name="Float recovered", mode="clip", style="serious", state="recovered",
+        source_name="source.mp4", source_kind="upload", requested_count=500, batch_mode="high_volume",
+        effective_target=3, cap_explanation="Planner capped the batch after feasibility.",
+    )
+    db.save_project(project)
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"fixture source")
+    persisted_windows = [(0.0, 8.0), (20.0, 28.0), (40.0, 48.0)]
+    clips = [
+        Clip(
+            id=f"clip-float-{index}", index=index, state="complete" if index == 1 else "queued",
+            start=start, end=end, duration=end - start, opening_line=f"Window {index}",
+        )
+        for index, (start, end) in enumerate(persisted_windows, start=1)
+    ]
+    job = Job(
+        id="float-recovered-job", project_id=project.id, mode="clip", processing_mode="fast", content_format="short",
+        state="recovered", stage="render", stage_label="Recovered render", progress=50, style="serious",
+        requested_count=500, batch_mode="high_volume", effective_target=3,
+        cap_explanation=project.cap_explanation, planned_count=3, successful_count=1, clips=clips,
+    )
+    private = {
+        "source_path": str(source), "count": 500, "min_duration": 8.0, "max_duration": 15.0,
+        "aspect_ratio": "16:9", "processing_mode": "fast", "content_format": "short",
+        "batch_mode": "high_volume", "effective_target": 3.0, "cap_explanation": project.cap_explanation,
+    }
+    db.save_job(job, private)
+
+    def fake_probe(path: Path, _: Settings) -> dict[str, object]:
+        if path == source:
+            return {"duration": 100.0, "width": 1920, "height": 1080, "audio": True}
+        raise MediaError("test output probe fallback")
+
+    def fake_render(_: Path, output: Path, *, start: float, end: float, aspect: str, has_audio: bool, settings: Settings) -> None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(f"rendered {start}-{end}".encode())
+
+    def unexpected_replan(*_: object, **__: object):
+        raise AssertionError("recovery must reuse the already persisted clip windows")
+
+    monkeypatch.setattr(jobs_module, "probe", fake_probe)
+    monkeypatch.setattr(media_module, "render_fast_clip", fake_render)
+    monkeypatch.setattr(media_module, "plan_fast_high_volume_windows", unexpected_replan)
+    manager._process(job.id)
+
+    recovered = db.get_job(job.id)
+    assert recovered is not None
+    assert recovered.effective_target == 3
+    assert [(clip.start, clip.end) for clip in recovered.clips] == persisted_windows
+
+
 def test_export_builds_a_500_output_zip_with_matching_manifest_and_credits(tmp_path: Path) -> None:
     db, manager, settings = _manager(tmp_path)
     project = Project(
