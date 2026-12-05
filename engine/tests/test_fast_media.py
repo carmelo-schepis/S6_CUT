@@ -86,6 +86,8 @@ def test_rational_to_float() -> None:
     assert _rational_to_float("not-a-rational") is None
     assert _rational_to_float("0/0") is None
     assert _rational_to_float("-1/1") is None
+    assert _rational_to_float("nan/1") is None
+    assert _rational_to_float("1/nan") is None
 
 
 # ---------------------------------------------------------------------------
@@ -730,6 +732,18 @@ def test_punch_in_is_skipped_when_the_source_cannot_afford_it() -> None:
     assert not punch_in_has_headroom(1.10, 1920, 1140, 1920, 1080)
     # No zoom requested is never "headroom".
     assert not punch_in_has_headroom(1.0, 3840, 2160, 1920, 1080)
+
+
+def test_probe_sanitizes_non_finite_r_frame_rate(monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path) -> None:
+    import json
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(media_module, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=json.dumps({
+        "streams": [{"codec_type": "video", "width": 320, "height": 180, "avg_frame_rate": "nan/1", "r_frame_rate": "0/0"}],
+        "format": {"duration": "2"},
+    })))
+    meta = probe(tmp_path / "broken-fps.mp4", settings)
+    assert meta["frame_rate"] == 0.0
 
 
 def test_the_punch_in_filter_pins_frame_rate_and_size() -> None:
