@@ -30,6 +30,16 @@ def normalize(value: str) -> str:
     return " ".join(TOKEN_RE.findall(value.casefold()))
 
 
+def _normalized_phrase_in_query(phrase: str, query: str) -> bool:
+    """Match multi-word phrases as substrings; single tokens as whole query words."""
+    normalized = normalize(phrase)
+    if not normalized:
+        return False
+    if " " in normalized:
+        return normalized in query
+    return normalized in query.split()
+
+
 @dataclass(frozen=True)
 class ResolvedVisual:
     label: str
@@ -168,7 +178,7 @@ class LibraryRules:
                 rejected.append({"assetId": asset.id, "title": asset.title, "reason": f"Negative trigger matched: {negatives[0]}"})
                 continue
             phrases = [*asset.triggers, *asset.aliases]
-            exact = [phrase for phrase in phrases if normalize(phrase) and normalize(phrase) in query]
+            exact = [phrase for phrase in phrases if _normalized_phrase_in_query(phrase, query)]
             tag_hits = [tag for tag in asset.tags if normalize(tag) in query.split()]
             title_hit = normalize(asset.title) in query and bool(normalize(asset.title))
             score = len(exact) * 45 + len(tag_hits) * 12 + (20 if title_hit else 0)

@@ -32,6 +32,34 @@ def test_asset_page_search_matches_literal_text(tmp_path, query):
     assert has_more is False
 
 
+@pytest.mark.parametrize(
+    ("query", "should_match"),
+    [
+        ("what happened at the museum", True),
+        ("batteries", False),
+        ("scatter plot", False),
+        ("great show tonight", False),
+    ],
+)
+def test_single_token_triggers_match_whole_words_not_substrings(tmp_path, query: str, should_match: bool) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("at-logo", "At sign logo", "prefer", ["at"]))
+    result = LibraryRules(db, tmp_path / "library").explain(query)
+    if should_match:
+        assert result.selected and result.selected.id == "at-logo"
+        assert "at" in result.matched_triggers
+    else:
+        assert result.selected is None or result.selected.id != "at-logo"
+
+
+def test_multi_word_triggers_still_match_as_phrases(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("beatles", "Beatles poster", "prefer", ["The Beatles"]))
+    rules = LibraryRules(db, tmp_path / "library")
+    assert rules.explain("The Beatles changed popular music").selected.id == "beatles"
+    assert rules.explain("beatlesmania tour").selected is None
+
+
 def test_required_prefer_never_and_negative_rules_are_explainable(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     db.save_asset(asset("a", "Beatles poster", "prefer", ["The Beatles"]))
