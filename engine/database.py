@@ -400,6 +400,18 @@ class Database:
     # Used by save_job and publish_clip_output so a worker's stale in-memory job
     # never reverts a title edit or resets the metadata budget counters.
     @staticmethod
+    def _merge_metadata_spend(old_value: object, new_value: object) -> float:
+        """Keep the higher finite spend counter; corrupt values behave like a full budget."""
+        try:
+            candidates = [float(value or 0) for value in (old_value, new_value)]
+        except (TypeError, ValueError):
+            return 0.05
+        finite = [value for value in candidates if math.isfinite(value) and value >= 0]
+        if not finite:
+            return 0.05
+        return max(finite)
+
+    @staticmethod
     def _merge_saved_metadata(existing: sqlite3.Row, job: Job, private: dict[str, Any] | None, skip_clip_id: str | None = None) -> None:
         if private is not None:
             saved_private = json.loads(existing["private_payload"])
@@ -407,7 +419,10 @@ class Database:
                 try:
                     old_value = saved_private.get(key, 0) or 0
                     new_value = private.get(key, 0) or 0
-                    private[key] = max(int(old_value), int(new_value)) if key.endswith("_calls") else max(float(old_value), float(new_value))
+                    if key.endswith("_calls"):
+                        private[key] = max(int(old_value), int(new_value))
+                    else:
+                        private[key] = Database._merge_metadata_spend(old_value, new_value)
                 except (TypeError, ValueError):
                     private[key] = saved_private.get(key, private.get(key, 0))
             for key in ("youtube_metadata_cache",):

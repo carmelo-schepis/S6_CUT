@@ -9,6 +9,7 @@ import pytest
 from engine.app import settings as app_settings
 from engine.config import Settings
 from engine.database import Database
+import math
 from engine.jobs import JobManager
 from engine.library import LibraryRules
 from engine.models import Clip, Job, OpenRouterModel, Project
@@ -129,6 +130,33 @@ def test_auto_generation_batches_stable_ids_persists_and_reuses_successes(monkey
     assert private["youtube_metadata_generation_calls"] == 3
 
 
+def test_auto_generation_skips_when_spend_estimate_is_non_finite(monkeypatch, tmp_path):
+    db, manager, job, private = _runtime(tmp_path)
+    # Persisting NaN through json.dumps turns into 0.0; the worker bug is a
+    # non-finite in-memory counter after a merge or corrupt reload.
+    private["youtube_metadata_spend_estimate_usd"] = float("nan")
+    called = False
+
+    async def should_not_call(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        return None
+
+    monkeypatch.setattr(manager.profiles, "openrouter_models", lambda *_args, **_kwargs: _resolved([
+        OpenRouterModel(id="google/gemini-2.5-flash-lite", name="Gemini Flash Lite", context_length=4096,
+                       pricing={"prompt": "0.0000001", "completion": "0.0000004"},
+                       supported_parameters=["response_format"])
+    ]))
+    monkeypatch.setattr(manager.profiles, "openrouter_json", should_not_call)
+    words = [{"text": "A transcript sentence describing this specific clip content.", "start": clip.start + 1, "end": clip.start + 4} for clip in job.clips]
+    manager._generate_youtube_metadata(job, private, words)
+    assert not called
+    assert all(clip.youtube_metadata_status == "fallback" for clip in job.clips)
+    assert any("budget" in (clip.youtube_metadata_reason or "").lower() for clip in job.clips)
+    assert private["youtube_metadata_generation_calls"] == 0
+    assert private["youtube_metadata_spend_estimate_usd"] == pytest.approx(0.05)
+
+
 def test_auto_generation_skips_when_budget_is_exhausted_and_requires_priced_supported_model(monkeypatch, tmp_path):
     db, manager, job, private = _runtime(tmp_path)
     private["youtube_metadata_spend_estimate_usd"] = 0.05
@@ -158,3 +186,10 @@ def _resolved(value):
     async def result():
         return value
     return result()
+
+
+def test_merge_metadata_spend_ignores_non_finite_counters():
+    assert Database._merge_metadata_spend(float("nan"), 0.02) == pytest.approx(0.02)
+    assert Database._merge_metadata_spend(0.03, float("nan")) == pytest.approx(0.03)
+    assert Database._merge_metadata_spend(float("nan"), float("inf")) == pytest.approx(0.05)
+    assert math.isfinite(Database._merge_metadata_spend(float("nan"), float("nan")))
