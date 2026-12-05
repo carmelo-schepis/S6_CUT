@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import asyncio
 import hashlib
 import json
@@ -37,6 +39,23 @@ def test_source_quality_warnings_are_rotation_aware_and_idempotent_inputs() -> N
     assert not _source_quality_warnings({"width": 720, "height": 1280, "rotation": 0})
     assert not _source_quality_warnings({"width": 1920, "height": 1080, "rotation": 0})
     assert not _source_quality_warnings({"width": 0, "height": 360})
+
+
+def test_transcript_detail_ignores_non_finite_word_ends_for_checklist_copy() -> None:
+    corrupt_words = {"words": [{"end": math.nan}, {"end": 1.4}, {"end": math.inf}], "segments": []}
+    assert JobManager._transcript_detail(corrupt_words) == "3 words · 1s processed"
+    assert JobManager._transcript_detail(corrupt_words, music=True, source_duration=120.0) == (
+        "3 music word timings · decoded through 1s of 120s (1% timeline); lyric coverage is not guaranteed"
+    )
+    assert JobManager._transcript_detail(corrupt_words, narration=True, source_duration=math.nan) == (
+        "3 narration word timings · decoded through 1s of 1s (100% timeline)"
+    )
+    corrupt_segments = {
+        "words": [{"end": math.nan}, {"end": 1.5}],
+        "segments": [{"start": 0.0, "end": 2.0, "text": "ok"}],
+    }
+    assert JobManager._transcript_detail(corrupt_segments) == "1 segments · 2s processed"
+
 
 SAMPLE_WORDS = [
     {"text": "The", "start": 0.0, "end": 0.3, "confidence": 0.9},

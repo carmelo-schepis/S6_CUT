@@ -1091,10 +1091,22 @@ class JobManager:
     def _transcript_detail(transcript: dict[str, Any], *, source_duration: float | None = None, music: bool = False, narration: bool = False) -> str:
         words = transcript.get("words") or []
         segments = transcript.get("segments") or []
-        duration = max((float(word["end"]) for word in words if "end" in word), default=0.0)
+        decoded_ends: list[float] = []
+        for word in words:
+            if "end" not in word:
+                continue
+            try:
+                end = float(word["end"])
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(end):
+                decoded_ends.append(end)
+        duration = max(decoded_ends, default=0.0)
         if music or narration:
             total = source_duration if source_duration is not None else duration
-            coverage = min(100.0, duration / total * 100) if total > 0 else 0.0
+            if not math.isfinite(total) or total <= 0:
+                total = duration if duration > 0 else 0.0
+            coverage = min(100.0, duration / total * 100) if total > 0 and duration > 0 else 0.0
             subject = "narration" if narration else "music"
             note = "" if narration else "; lyric coverage is not guaranteed"
             return f"{len(words)} {subject} word timings · decoded through {duration:.0f}s of {total:.0f}s ({coverage:.0f}% timeline){note}"
