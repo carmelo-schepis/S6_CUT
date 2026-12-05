@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import math
 import os
 import uuid
 from pathlib import Path
@@ -56,6 +57,13 @@ async def _stop_process(process: asyncio.subprocess.Process) -> None:
     await process.wait()
 
 
+def _bounded_duration(duration: float | None) -> float:
+    """Finite positive duration for ffmpeg seek planning; corrupt metadata falls back to 3s."""
+    if duration is None or not math.isfinite(duration) or duration <= 0:
+        return 3.0
+    return duration
+
+
 async def _sample_luma(source: Path, point: float, ffmpeg: str) -> int | None:
     """Return a single-pixel, average-luma sample, bounded by a short timeout."""
     process = await asyncio.create_subprocess_exec(
@@ -82,7 +90,8 @@ async def _extract(source: Path, target: Path, duration: float | None, ffmpeg: s
     # perceptibly non-black frame; if the whole clip is dark, choose its
     # brightest sample. This handles black intros without making a black source
     # frame prevent thumbnail delivery, and stays safe for sub-second clips.
-    upper = max(0.0, (duration or 3.0) - min(0.08, (duration or 3.0) / 4))
+    bounded = _bounded_duration(duration)
+    upper = max(0.0, bounded - min(0.08, bounded / 4))
     points = sorted({min(upper, max(0.0, value)) for value in (0.5, upper * 0.12, upper * 0.4, upper * 0.75)})
     try:
         async with _slots:
