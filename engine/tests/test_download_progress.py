@@ -110,6 +110,31 @@ def test_progress_parser_preserves_unknown_length() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    "downloaded",
+    ["inf", "-inf", "nan", "1e309", "-1", "1e100"],
+)
+def test_progress_parser_ignores_non_finite_or_negative_byte_fields(downloaded) -> None:
+    assert _parse_download_line(f"download:downloading|{downloaded}|1000|NA|100|9|10.0%") is None
+
+
+def test_ytdlp_corrupt_progress_line_does_not_abort_import(tmp_path: Path, settings) -> None:
+    """A single malformed progress template must not kill an otherwise healthy import."""
+    executable = fake_downloader(
+        tmp_path,
+        """
+        print('download:downloading|inf|1000|NA|100|9|10.0%', flush=True)
+        print('download:downloading|500|1000|NA|200|5|50.0%', flush=True)
+        Path('source-fixture.mp4').write_bytes(b'video')
+        """,
+    )
+    result = _run_ytdlp_download(
+        [str(executable)], tmp_path,
+        replace(settings, ytdlp_connect_timeout=1, ytdlp_inactivity_timeout=5),
+    )
+    assert result == [tmp_path / "source-fixture.mp4"]
+
+
 def test_download_reports_real_bytes_and_completion(tmp_path: Path, settings) -> None:
     executable = fake_downloader(tmp_path, """
         print('download:downloading|100|1000|NA|100|9|10.0%', flush=True)
