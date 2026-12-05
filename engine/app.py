@@ -626,7 +626,12 @@ async def create_clip_job(
         music_track_snapshot = {"title": "YouTube soundtrack", "source": "youtube", "speed": music_track_speed}
     private["source_kind"] = source_kind
     if isinstance(private.get("source_metadata"), dict):
-        effective_target, cap_explanation = resolve_batch_target(count, batch_mode, float(private["source_metadata"]["duration"]))
+        try:
+            effective_target, cap_explanation = resolve_batch_target(count, batch_mode, float(private["source_metadata"]["duration"]))
+        except MediaError as exc:
+            if file and source.is_file():
+                source.unlink(missing_ok=True)
+            raise HTTPException(422, str(exc)) from exc
         private["effective_target"] = effective_target
         private["cap_explanation"] = cap_explanation
     elif batch_mode == "high_volume":
