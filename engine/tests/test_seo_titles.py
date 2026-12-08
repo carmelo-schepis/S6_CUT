@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import tempfile
 import uuid
 from dataclasses import replace
@@ -253,6 +254,25 @@ def _fake_provider(monkeypatch, profiles, requests: list[dict]):
 
     monkeypatch.setattr(profiles, "openrouter_models", lambda *a, **k: _resolved([MODEL]))
     monkeypatch.setattr(profiles, "openrouter_json", generate)
+
+
+def test_suggestions_ignore_non_finite_provider_cost(monkeypatch):
+    db, manager, backfill = _library(Path(tempfile.mkdtemp(prefix="s6-seo-lib-")))
+    requests: list[dict] = []
+
+    async def generate_with_nan_cost(messages, schema, **kwargs):
+        payload = json.loads(messages[1]["content"])
+        requests.append(payload)
+        clips = [{"clip_id": item["clip_id"], "title": f"Unique grounded title {index}", "description": "A grounded description."} for index, item in enumerate(payload["clips"], start=1)]
+        return {"clips": clips}, {"prompt_tokens": 500, "completion_tokens": 200, "cost": float("nan")}
+
+    monkeypatch.setattr(manager.profiles, "openrouter_models", lambda *a, **k: _resolved([MODEL]))
+    monkeypatch.setattr(manager.profiles, "openrouter_json", generate_with_nan_cost)
+    result = asyncio.run(backfill.suggest(TitleSuggestionRequest(asset_ids=["legacy-asset-1"])))
+    assert result.requests == 1
+    assert result.cost_kind == "estimated"
+    assert math.isfinite(result.cost_usd)
+    assert result.cost_usd > 0
 
 
 def test_suggestions_write_nothing_and_skip_user_titles(monkeypatch):
