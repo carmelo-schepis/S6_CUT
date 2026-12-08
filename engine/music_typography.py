@@ -132,6 +132,20 @@ def _fit_block(words: Sequence[LyricWord], layout: Layout, *, base_size: float, 
         return None
 
 
+def _usable_lyric_word(word: dict, index: int) -> LyricWord | None:
+    """Mirror speech transcript validation: finite, ordered, non-empty words only."""
+    if not str(word.get("text", "")).strip():
+        return None
+    try:
+        start = float(word["start"])
+        end = float(word["end"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+        return None
+    return LyricWord(" ".join(str(word["text"]).split()), start, end, index)
+
+
 def plan_blocks(words: Iterable[dict], *, layout: Layout, base_size: float, line_height: float, canvas_width: float,
                 max_height: float, measure: Measure, min_size_ratio: float = 0.7) -> list[LyricBlock]:
     """Group timed words into stable lyric blocks, once, before any animation.
@@ -141,11 +155,11 @@ def plan_blocks(words: Iterable[dict], *, layout: Layout, base_size: float, line
     budget (pagination instead of overflow). Every input word lands in exactly
     one block, in order, with its original timing.
     """
-    items = [
-        LyricWord(" ".join(str(word["text"]).split()), float(word["start"]), float(word["end"]), index)
-        for index, word in enumerate(words)
-        if str(word.get("text", "")).strip()
-    ]
+    items: list[LyricWord] = []
+    for index, word in enumerate(words):
+        usable = _usable_lyric_word(word, index)
+        if usable is not None:
+            items.append(usable)
     limit_px = canvas_width * layout.width_fraction
     min_size = base_size * min_size_ratio
     rows_cap = max(1, min(layout.max_rows, int(max_height // max(1.0, min_size * line_height))))
@@ -208,11 +222,15 @@ def plan_envelopes(blocks: Sequence[LyricBlock], animation: str, duration: float
     """Display envelopes for ``animation``; blocks never appear before their first word."""
     if animation not in LYRIC_ANIMATIONS or animation == "legacy":
         raise ValueError(f"No envelope planner for lyric animation {animation!r}")
+    if not math.isfinite(duration) or duration <= 0:
+        return []
     envelopes: list[BlockEnvelope] = []
     for position, block in enumerate(blocks):
         following = blocks[position + 1] if position + 1 < len(blocks) else None
         preceding = blocks[position - 1] if position else None
         next_start = following.start if following else None
+        if not math.isfinite(block.start) or not math.isfinite(block.end):
+            continue
         start = max(0.0, block.start)
         if start >= duration:
             continue
