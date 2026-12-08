@@ -183,11 +183,19 @@ class MediaSigner:
         signature = base64.urlsafe_b64encode(hmac.new(self.key, payload, hashlib.sha256).digest()).decode().rstrip("=")
         return expires, signature
 
+    def _canonical_signature(self, signature: str) -> str:
+        """Normalise client-supplied signatures before HMAC compare.
+
+        Issued links omit base64 padding; some clients and copy/paste paths add it
+        back or append stray whitespace, which must not invalidate a valid token.
+        """
+        return signature.strip().rstrip("=")
+
     def verify(self, relative_path: str, expires: int, signature: str) -> bool:
         if expires < int(time.time()) or expires > int(time.time()) + self.ttl_seconds + 60:
             return False
-        expected_exp, expected = expires, self._signature(relative_path, expires)
-        return expected_exp == expires and hmac.compare_digest(expected, signature)
+        expected = self._signature(relative_path, expires)
+        return hmac.compare_digest(expected, self._canonical_signature(signature))
 
     def _signature(self, relative_path: str, expires: int) -> str:
         payload = f"{relative_path}\n{expires}".encode()

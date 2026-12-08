@@ -71,6 +71,17 @@ def test_youtube_urls_reject_redirects_and_ambiguous_video_ids(url, monkeypatch)
 
 
 
+@pytest.mark.parametrize("suffix", ["", "=", "==", " ", "\n", " \n", "=\n"])
+def test_signed_link_accepts_equivalent_base64_padding_and_whitespace(tmp_path, monkeypatch, suffix: str) -> None:
+    now = 2_000_000_000
+    monkeypatch.setattr("engine.security.time.time", lambda: now)
+    signer = MediaSigner(tmp_path / "signing.key", 30)
+    expires, signature = signer.sign("jobs/one/clips/a.mp4")
+
+    assert signer.verify("jobs/one/clips/a.mp4", expires, signature + suffix)
+    assert not signer.verify("jobs/two/clips/a.mp4", expires, signature + suffix)
+
+
 def test_signed_link_rejects_expiry_tampering_and_scope_changes(tmp_path, monkeypatch) -> None:
     now = 2_000_000_000
     monkeypatch.setattr("engine.security.time.time", lambda: now)
