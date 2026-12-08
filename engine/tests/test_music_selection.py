@@ -174,6 +174,13 @@ def test_music_candidates_never_return_subsecond_or_under_minimum_windows() -> N
     assert all(item.end - item.start >= 3 for item in selected)
 
 
+def test_music_selection_rejects_non_finite_duration_bounds_without_scoring_crash() -> None:
+    """Corrupted checkpoints can carry non-finite min/max duration; planning must not 500."""
+    words = _words()
+    assert select_music_candidates(words, "serious", 1, 5, float("inf")) == []
+    assert select_music_candidates(words, "serious", 1, float("nan"), 12) == []
+
+
 def test_strict_speech_selection_maximizes_valid_nonoverlapping_count(monkeypatch):
     words = []
     for base, prefix in ((0.0, "first"), (8.0, "second")):

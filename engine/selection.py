@@ -408,7 +408,13 @@ def _music_content_duration(words: list[dict[str, Any]]):
 
 def select_music_candidates(words: list[dict[str, Any]], style: Style, count: int, minimum: float, maximum: float) -> list[Candidate]:
     """Select distinct lyric windows meeting bounded vocal coverage and output bounds."""
-    if count <= 0 or minimum < 0 or maximum < minimum or maximum < 1.0:
+    if (
+        count <= 0
+        or not all(math.isfinite(value) for value in (minimum, maximum))
+        or minimum <= 0
+        or maximum < minimum
+        or maximum < 1.0
+    ):
         return []
     lines = _music_units(group_music_lyric_lines(words), maximum)
     if not lines:
