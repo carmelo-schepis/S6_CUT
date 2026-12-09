@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 
@@ -80,6 +81,17 @@ def hook_text_prompt(clips: list[dict[str, object]]):
 
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+|\b[\w-]+\.(?:com|org|net|io|gov|edu|co|ly|ai)(?:/\S*)?", re.IGNORECASE)
 _QUOTES = "\"'“”‘’«»‹›「」『』"
+
+
+def provider_json_index(value: object) -> int | None:
+    """Normalize one provider JSON index that may arrive as a whole-number float."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value)
+    return None
 
 
 def remove_hook_em_dashes(text: str) -> str:

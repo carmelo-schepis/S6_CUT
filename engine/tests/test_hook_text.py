@@ -1,5 +1,43 @@
-from engine.hook_text import HOOK_TEXT_MAX_LENGTH, HOOK_TEXT_SCHEMA, hook_text_prompt, hook_text_schema, normalize_hook_text
+from engine.hook_text import HOOK_TEXT_MAX_LENGTH, HOOK_TEXT_SCHEMA, hook_text_prompt, hook_text_schema, normalize_hook_text, provider_json_index
 from engine.media import probe, render_clip, write_ass
+
+
+def test_provider_json_index_accepts_whole_number_floats_and_rejects_invalid_values():
+    assert provider_json_index(1) == 1
+    assert provider_json_index(1.0) == 1
+    assert provider_json_index(2.0) == 2
+    assert provider_json_index(0) == 0
+    assert provider_json_index(True) is None
+    assert provider_json_index(1.5) is None
+    assert provider_json_index(float("nan")) is None
+    assert provider_json_index("1") is None
+
+
+def test_hook_batch_accepts_provider_float_indexes():
+    from engine.hook_text import normalize_hook_text, provider_json_index
+
+    hooks = [
+        {"index": 1.0, "text": "Most people blame the wrong step for this entire failure."},
+        {"index": 2.0, "text": "You were told this shortcut saves time, but it quietly ruins the result."},
+    ]
+    valid_indexes = {1, 2}
+    values: dict[int, str] = {}
+    seen: set[int] = set()
+    invalid_items = False
+    for item in hooks:
+        index = provider_json_index(item.get("index")) if isinstance(item, dict) else None
+        if index is None or index not in valid_indexes or index in seen:
+            invalid_items = True
+            continue
+        seen.add(index)
+        normalized = normalize_hook_text(item.get("text"))
+        if normalized is None:
+            invalid_items = True
+            continue
+        values[index] = normalized
+    assert not invalid_items
+    assert seen == valid_indexes
+    assert len(values) == 2
 
 
 def test_hook_prompt_contains_contract_and_clip_context():
