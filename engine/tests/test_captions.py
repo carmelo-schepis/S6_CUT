@@ -40,6 +40,15 @@ def test_caption_warning_boundaries() -> None:
     assert any(issue["code"] == "too_short" for issue in issues)
 
 
+def test_caption_qa_rejects_non_finite_duration() -> None:
+    """Corrupted clip metadata must not let timing checks pass via NaN or infinity."""
+    absurd = _cue(end=1_000_000.0)
+    for duration in (float("inf"), float("nan"), -1.0, 0.0):
+        issues = qa_cues([absurd], duration)
+        assert any(issue["code"] == "invalid_duration" and issue["severity"] == "error" for issue in issues)
+        assert not any(issue["code"] == "overlap" for issue in issues)
+
+
 def test_caption_qa_ignores_out_of_range_end_when_tracking_overlap() -> None:
     """A cue past clip duration must not inflate the overlap tracker for later cues."""
     cues = [
