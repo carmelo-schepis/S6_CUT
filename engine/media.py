@@ -3323,16 +3323,31 @@ def _smart_speech_emoji_filters(plan: list[tuple[Path, float, float, int, int, i
 VOICE_NARRATION_TARGET_LUFS = -18.0
 
 
+def _output_volume_gain(value: object, *, default: float = 1.0) -> float:
+    """Clamp persisted output volume, rejecting non-finite job JSON values.
+
+    Naive ``max(0.0, min(2.0, value))`` treats ``float('nan')`` as the loudest
+    legal gain because ``min(2.0, nan)`` returns ``2.0``.
+    """
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(number):
+        return default
+    return max(0.0, min(2.0, number))
+
+
 def _music_audio_filters(*, source_audio: bool, muted: bool, source_volume: float, mode: str, song_gain: float, original_gain: float, duration: float, song_input: int | None, speed: float, voice_input: int | None = None) -> tuple[list[str], str, bool]:
     """Build the soundtrack graph; the voice-preservation mode uses its isolated input."""
     speed = min(1.5, max(0.75, float(speed)))
-    song_gain = min(2.0, max(0.0, float(song_gain)))
-    original_gain = min(2.0, max(0.0, float(original_gain)))
+    song_gain = _output_volume_gain(song_gain)
+    original_gain = _output_volume_gain(original_gain)
     filters = []
     if mode == "replace_music_keep_voice":
         if voice_input is None:
             raise MediaError("The isolated narration stem is unavailable; the original audio was not restored")
-        voice_gain = 0.0 if muted else min(2.0, max(0.0, float(source_volume)))
+        voice_gain = 0.0 if muted else _output_volume_gain(source_volume)
         # Separated narration sits well below a mastered song, so normalise it to a
         # speech loudness target before the Output volume and the song mix. The song
         # keeps its own fixed level; only the narration default is raised.
@@ -3364,7 +3379,7 @@ def _music_audio_filters(*, source_audio: bool, muted: bool, source_volume: floa
     )
     if not original_active:
         return filters, "songout", False
-    original_level = min(2.0, max(0.0, float(source_volume) * original_gain))
+    original_level = min(2.0, max(0.0, _output_volume_gain(source_volume) * original_gain))
     filters.append(
         f"[0:a:0]asetpts=PTS-STARTPTS,aresample=48000,atrim=duration={duration:.6f},"
         f"volume={original_level:.6f}[originalaudio]"
@@ -3455,7 +3470,7 @@ def render_clip(source: Path, output: Path, *, start: float, end: float, aspect:
     if audio_output is not None:
         command.extend(["-map", f"[{audio_output}]", "-c:a", DELIVERY_AUDIO_CODEC, "-b:a", DELIVERY_AUDIO_BITRATE, "-ar", DELIVERY_AUDIO_RATE])
     elif has_audio and not muted:
-        command.extend(["-map", "0:a:0", "-af", f"volume={max(0.0, min(2.0, volume)):.3f}", "-c:a", DELIVERY_AUDIO_CODEC, "-b:a", DELIVERY_AUDIO_BITRATE, "-ar", DELIVERY_AUDIO_RATE])
+        command.extend(["-map", "0:a:0", "-af", f"volume={_output_volume_gain(volume):.3f}", "-c:a", DELIVERY_AUDIO_CODEC, "-b:a", DELIVERY_AUDIO_BITRATE, "-ar", DELIVERY_AUDIO_RATE])
     else:
         command.append("-an")
     if embed_subtitles:
@@ -3946,7 +3961,7 @@ def render_fast_clip(
             "-map",
             "0:a:0",
             "-af",
-            f"volume={max(0.0, min(2.0, volume)):.3f}",
+            f"volume={_output_volume_gain(volume):.3f}",
             "-c:a",
             DELIVERY_AUDIO_CODEC,
             "-b:a",

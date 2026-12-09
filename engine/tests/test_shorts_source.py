@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from engine.models import ShortsJobInput
-from engine.media import MediaError, _append_text_overlays, _shorts_grade_filter
+from engine.media import MediaError, _append_text_overlays, _output_volume_gain, _shorts_grade_filter
 
 
 @pytest.mark.parametrize("aspect", ["9:16", "16:9", "1:1", "4:5"])
@@ -96,3 +96,18 @@ def test_text_overlay_ass_rejects_times_outside_trimmed_output(tmp_path) -> None
     ass.write_text("[Events]\n", encoding="utf-8")
     with pytest.raises(MediaError, match="fit inside the trimmed output"):
         _append_text_overlays(ass, [{"text": "Too late", "start": 2.5, "duration": 1}], duration=3, width=1080, height=1920)
+
+
+def test_naive_volume_clamp_treats_nan_as_maximum_gain() -> None:
+    """Documents why persisted output volume must be validated before min/max."""
+    assert max(0.0, min(2.0, float("nan"))) == 2.0
+
+
+@pytest.mark.parametrize("garbage", [math.nan, math.inf, -math.inf, None, "bad"])
+def test_output_volume_gain_ignores_non_finite_persisted_values(garbage: object) -> None:
+    assert _output_volume_gain(garbage) == 1.0
+
+
+@pytest.mark.parametrize(("value", "expected"), [(0.0, 0.0), (1.25, 1.25), (5.0, 2.0), (-3.0, 0.0)])
+def test_output_volume_gain_clamps_finite_values(value: float, expected: float) -> None:
+    assert _output_volume_gain(value) == expected
