@@ -173,6 +173,26 @@ def resolve_batch_target(requested: int, batch_mode: str, source_duration: float
     return requested, None
 
 
+def _persisted_batch_target(value: object) -> int | None:
+    """Return a canonical batch target from a job or private checkpoint field.
+
+    Private JSON may deserialize whole-number targets as floats; those caps must
+    be honored during recovery the same as the integer values the planner wrote.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        number = value
+    else:
+        try:
+            number = int(float(value))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not math.isfinite(float(value)):
+            return None
+    return number if 0 <= number <= 500 else None
+
+
 def _spread_temporal_items(items, requested: int):
     if requested <= 0:
         return []
@@ -1245,8 +1265,8 @@ class JobManager:
             self.db.save_project(project)
 
     def _resolve_batch_target(self, job: Job, private: dict[str, Any], source_duration: float) -> int:
-        existing = private.get("effective_target", job.effective_target)
-        if isinstance(existing, int) and 0 <= existing <= 500:
+        existing = _persisted_batch_target(private.get("effective_target", job.effective_target))
+        if existing is not None:
             return existing
         project = self.db.get_project(job.project_id)
         requested = int(private.get("count", project.requested_count if project else 1))
