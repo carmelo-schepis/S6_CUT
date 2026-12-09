@@ -1,7 +1,18 @@
+# Python: scan root requirements.txt (includes engine/requirements.txt). Root pip
+# security jobs still use directory "/" on GitHub; without a manifest here the
+# dependency graph keeps removed packages (cairosvg, streamlink, torch) and jobs fail.
 version: 2
 updates:
   - package-ecosystem: pip
-    directory: /engine
+    directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

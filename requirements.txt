@@ -1,0 +1,4 @@
+# Python pins live in engine/requirements.txt. This redirect keeps Dependabot's pip
+# scope at the repo root aligned with the engine lockfile after root manifests were
+# removed, so stale security update jobs stop targeting deleted dependencies.
+-r engine/requirements.txt
