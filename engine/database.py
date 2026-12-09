@@ -28,6 +28,22 @@ class MetadataGenerationClaimError(ValueError):
         self.category = category
 
 
+def metadata_generation_call_count(value: object) -> int:
+    """Normalize per-job metadata request counters from private JSON payloads.
+
+    Private job JSON is plain ``json.loads`` data, so counters can round-trip as
+    floats (for example ``3.0``). Strict ``is int`` checks treated those as over
+    the limit even when the count was still below five.
+    """
+    if isinstance(value, bool):
+        return 5
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        return 5
+    return max(0, count)
+
+
 class _ClosingSQLiteConnection(sqlite3.Connection):
     def __exit__(self, exc_type, exc_value, traceback):
         try:
@@ -579,8 +595,8 @@ class Database:
                 started_at = prior.get("started_at")
                 if not isinstance(started_at, (int, float)) or time.time() - started_at < 120:
                     raise MetadataGenerationClaimError("in_flight", "Metadata generation is already in flight")
-            calls = private.get("youtube_metadata_generation_calls", 0)
-            if type(calls) is not int or calls < 0 or calls >= 5:
+            calls = metadata_generation_call_count(private.get("youtube_metadata_generation_calls", 0))
+            if calls >= 5:
                 raise MetadataGenerationClaimError("limit", "The five-request per-job metadata limit was reached")
             try:
                 spent = float(private.get("youtube_metadata_spend_estimate_usd", 0) or 0)

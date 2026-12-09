@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import __version__
 from .config import settings
-from .database import Database, MAX_FOLDER_DEPTH, MetadataGenerationClaimError, UNSORTED_FOLDER_ID
+from .database import Database, MAX_FOLDER_DEPTH, MetadataGenerationClaimError, UNSORTED_FOLDER_ID, metadata_generation_call_count
 from .jobs import JobManager, ProjectDeletingError, QueueFullError, RetiredScriptJobError, SwitchFastError, can_retry_import, job_provider_name, resolve_batch_target, uses_fast_pipeline
 from .library import LibraryRules
 from .media import _SUBTITLE_PRESETS, ALLOWED_VIDEO_SUFFIXES, IMAGE_SUFFIXES, MUSIC_TRANSCRIPTION_PROFILE_VERSION, WHISPER_LANGUAGE_CODES, MediaError, available, caption_font_mismatches, probe, probe_audio, validate_audio_track, validate_video_upload
@@ -1113,8 +1113,7 @@ async def generate_youtube_metadata(job_id: str, clip_id: str, regenerate: bool 
         }
         manager._save(saved_job, local_private)
         return public_job(saved_job)
-    calls = private.get("youtube_metadata_generation_calls", 0)
-    if type(calls) is not int or calls < 0 or calls >= 5:
+    if metadata_generation_call_count(private.get("youtube_metadata_generation_calls", 0)) >= 5:
         raise HTTPException(429, "This job has reached its five-request YouTube metadata generation limit")
     profile = next((item for item in db.list_profiles() if item.selected), None)
     model_id = job.youtube_metadata_model_id or ((profile.ollama_model if job.execution_policy == "ollama" else profile.youtube_metadata_model_id) if profile else None)
