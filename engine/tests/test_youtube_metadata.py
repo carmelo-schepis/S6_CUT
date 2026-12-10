@@ -125,6 +125,18 @@ def test_metadata_generation_is_bounded_and_never_runs_for_fast_jobs(monkeypatch
         app_module.db.delete_project(job.project_id)
 
 
+def test_metadata_claim_accepts_json_float_call_counters():
+    """Private JSON counters can deserialize as floats; claims must still honour the limit."""
+    job = _completed_job()
+    _persist_job(job, private={"youtube_metadata_generation_calls": 3.0})
+    try:
+        claimed = app_module.db.claim_youtube_metadata_generation(job.id, job.clips[0].id, 0, "cheap/model", 0.001)
+        private = claimed[1]
+        assert private["youtube_metadata_generation_calls"] == 4
+    finally:
+        app_module.db.delete_project(job.project_id)
+
+
 def test_generation_request_claim_is_atomic_and_enforces_per_job_budget():
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
