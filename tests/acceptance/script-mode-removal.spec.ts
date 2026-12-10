@@ -138,7 +138,8 @@ test("authorized supplied YouTube source imports and real output playback works"
   await page.getByRole("tab", { name: "YouTube" }).click();
   await page.getByRole("textbox", { name: "YouTube URL" }).fill(source.url);
   await page.getByRole("textbox", { name: "Project name" }).fill(projectName);
-  await page.getByRole("button", { name: "Fewer clips", exact: true }).click();
+  const fewerClips = page.getByRole("button", { name: "Fewer clips", exact: true });
+  while (await fewerClips.isEnabled()) await fewerClips.click();
   await page.getByRole("button", { name: "Fast", exact: true }).click();
   await page.getByRole("button", { name: "Create 1 short clip", exact: true }).click();
   await expect(page.getByRole("heading", { name: projectName })).toBeVisible({ timeout: 60_000 });

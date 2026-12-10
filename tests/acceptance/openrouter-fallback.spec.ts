@@ -19,6 +19,11 @@ async function checklistStatuses(page: import("@playwright/test").Page) {
   })));
 }
 
+// As in content-authenticity.spec.ts: Apple phones and tablets get a read-only
+// status app with no project creation.
+test.skip(({ userAgent }) => /iPad|iPhone/.test(userAgent ?? ""),
+  "the Apple mobile shell has no clip-creation UI");
+
 test.describe("OpenRouter Smart fallback", () => {
   test("continues through local planning after a real provider failure", async ({ page }) => {
     test.setTimeout(300_000);
@@ -55,7 +60,7 @@ test.describe("OpenRouter Smart fallback", () => {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     const providerRow = page.getByRole("article").filter({ hasText: "E2E OpenRouter failure" }).first();
-    await expect(providerRow).toContainText("Connected; isolated provider failure test is ready", { timeout: 30_000 });
+    await expect(providerRow).toContainText("Connected; text generation succeeded", { timeout: 30_000 });
 
     await page.getByRole("button", { name: "Projects", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Create a project" })).toBeVisible();
@@ -113,7 +118,8 @@ test.describe("OpenRouter Smart fallback", () => {
     await expect(page.getByRole("region", { name: "Processing notes" }).getByText(/OpenRouter API failed|API failed/i)).toHaveCount(1);
     await expect(page.locator(".process-checklist li").filter({ hasText: "Project ready" })).toHaveClass(/status-complete/);
     await expect(page.locator(".clip-tile.complete")).toHaveCount(1);
-    expect(consoleErrors).toEqual([]);
+    // WebKit logs the app's strict no-inline-style CSP as an error (see library-still-thumbnails.spec.ts).
+    expect(consoleErrors.filter((message) => !message.startsWith("Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline'"))).toEqual([]);
     expect(failedRequests).toEqual([]);
     expect(failedResponses).toEqual([]);
     await page.screenshot({ path: path.join(artifacts, "reload-persistent-fallback.png"), fullPage: true });

@@ -16,7 +16,7 @@ import { join, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   setMountRoot, probe, fullDecode, visualMetrics, audioMetrics, extractFrames,
-  sourceCorrespondence, bandActivity, sectionProfile, MOTION_FLOOR,
+  sourceCorrespondence, bandActivity, captionTextCoverage, sectionProfile, MOTION_FLOOR,
 } from "./media-forensics.mjs";
 
 // content-authenticity.mjs passes S6_AUTHENTICITY_ROOT; a standalone run
@@ -186,7 +186,7 @@ async function verifyClip(clip, context) {
       `${label}: caption text changes as speech progresses`, `${band.distinctBandStates} distinct caption states`);
     // Captions must sit inside the frame: measure a 3%-tall strip at the very
     // bottom edge and require it to stay clear of caption ink.
-    const edge = await bandActivity(file, { top: info.video.height - Math.round(info.video.height * 0.03), height: Math.round(info.video.height * 0.03), samples: 24 });
+    const edge = await captionTextCoverage(file, { top: info.video.height - Math.round(info.video.height * 0.03), height: Math.round(info.video.height * 0.03), samples: 24 });
     report.captionEdge = edge;
     check(edge.maxCoverage < 0.02,
       `${label}: captions are not clipped by the bottom frame edge`, `edge ink ${(edge.maxCoverage * 100).toFixed(2)}%`);

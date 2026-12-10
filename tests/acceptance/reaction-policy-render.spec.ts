@@ -202,13 +202,14 @@ test("reaction_policy ironic_v1 renders a phrase-timed reaction into the downloa
     expect(phraseStart).toBeGreaterThanOrEqual(0);
     expect(phraseEnd).toBeLessThan(clip.end - clip.start);
     // The selector begins 150ms before phrase end and its 1.1s duration is
-    // measured from that start. Sample before, well within, and after it.
+    // measured from that start. Sample before the phrase, well within the reaction,
+    // and after it: a Funny clip may show a scheduled reaction during the phrase.
     const reactionStart = phraseEnd - 0.15;
     const reactionEnd = reactionStart + 1.1;
     const clipDuration = clip.end - clip.start;
     expect(reactionStart).toBeGreaterThan(0);
     expect(reactionEnd).toBeLessThan(clipDuration - 0.05);
-    const samples = await sampleReactionRegion(page, encodedPath, controlPath, [Math.max(0.1, reactionStart - 0.3), (reactionStart + reactionEnd) / 2, Math.min(clipDuration - 0.05, reactionEnd + 0.3)]);
+    const samples = await sampleReactionRegion(page, encodedPath, controlPath, [Math.max(0.1, phraseStart - 0.3), (reactionStart + reactionEnd) / 2, Math.min(clipDuration - 0.05, reactionEnd + 0.3)]);
     expect(samples[1].meanAbsoluteDifference, "encoded reaction pixels differ from the same-window no-subtitles control inside phrase interval").toBeGreaterThan(10);
     expect(samples[1].changedPixels, "reaction image occupies meaningful pixels during phrase interval").toBeGreaterThan(500);
     expect(samples[0].meanAbsoluteDifference, "no reaction appears before the phrase interval").toBeLessThan(5);
@@ -247,7 +248,7 @@ test("reaction_policy ironic_v1 renders a phrase-timed reaction into the downloa
       { label: "long-smart", mode: "Smart" as const, style: "Funny", captions: true, sourceProfile: "speech", format: "long" as const },
       { label: "hype-style", mode: "Smart" as const, style: "Hype", captions: true, sourceProfile: "speech", format: "short" as const },
       { label: "high-volume-auto-serious", mode: "Auto" as const, style: "Serious", captions: false, sourceProfile: "speech", format: "short" as const, batch: "high-volume" as const },
-      { label: "music-profile", mode: "Smart" as const, style: "Funny", captions: false, sourceProfile: "music", format: "short" as const },
+      { label: "music-profile", mode: "Smart" as const, captions: false, sourceProfile: "music", format: "short" as const },
       { label: "subtitles-disabled", mode: "Smart" as const, style: "Funny", captions: false, sourceProfile: "speech", format: "short" as const },
       { label: "fast-no-timed-speech", mode: "Fast" as const, captions: false, sourceProfile: "speech", format: "short" as const },
     ];

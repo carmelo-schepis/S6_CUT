@@ -74,7 +74,7 @@ try {
   started = true;
   // Avoid concurrent BuildKit workloads on this host: finish the engine image,
   // then the web image, and only then start the isolated stack.
-  await run("docker", [...compose, "build", "engine"], { env: environment });
+  await run("docker", [...compose, "build", "data-init", "engine"], { env: environment });
   await run("docker", [...compose, "build", "web"], { env: environment });
   await run("docker", [...compose, "up", "-d", "--no-build"], { env: environment });
   await waitForGateway(gateway);

@@ -99,6 +99,8 @@ test.describe("vertical creation progress", () => {
     try {
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await expect(page.getByText("Local engine ready")).toBeVisible({ timeout: 90_000 });
+      // The page stays inert under the startup screen, so anything typed before it goes is lost.
+      await expect(page.locator("#startup-screen")).toHaveCount(0, { timeout: 30_000 });
       const projectName = `Vertical progress ${Date.now()}`;
       await page.locator('input[type="file"]').setInputFiles("test-video.mp4");
       await page.getByRole("textbox", { name: "Project name" }).fill(projectName);
@@ -130,6 +132,9 @@ test.describe("vertical creation progress", () => {
       await expect(progress.locator(".checklist-step.status-pending").first()).toContainText("Pending");
       await expect(progress.locator(".checklist-step.status-complete").first()).toContainText("Complete");
 
+      // The stubbed event stream ends at once, so the offline banner flashes on every
+      // reconnect and shifts the page. Retry a measurement taken across that shift.
+      const settled = (check: () => Promise<void>) => expect(check).toPass({ timeout: 15_000 });
       const assertVerticalLayout = async () => {
         const list = progress.getByRole("list");
         const listBox = await list.boundingBox();
@@ -193,8 +198,8 @@ test.describe("vertical creation progress", () => {
       };
 
       await page.setViewportSize({ width: 1920, height: 1080 });
-      await assertVerticalLayout();
-      await assertDenseLayout();
+      await settled(assertVerticalLayout);
+      await settled(assertDenseLayout);
       await page.screenshot({ path: "test-artifacts/progress-dense-desktop.png", fullPage: true });
       const activeMeta = progress.locator("[aria-current=\"step\"] .checklist-step-meta");
       const activeLabelBox = await progress.locator("[aria-current=\"step\"] .checklist-label").boundingBox();
@@ -204,13 +209,13 @@ test.describe("vertical creation progress", () => {
       await page.screenshot({ path: "test-artifacts/progress-list-active.png", fullPage: true });
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await assertVerticalLayout();
-      await assertDenseLayout();
+      await settled(assertVerticalLayout);
+      await settled(assertDenseLayout);
 
       await page.setViewportSize({ width: 768, height: 1024 });
-      await assertVerticalLayout();
+      await settled(assertVerticalLayout);
       await page.setViewportSize({ width: 390, height: 844 });
-      await assertVerticalLayout();
+      await settled(assertVerticalLayout);
       const mobileLabelBox = await progress.locator("[aria-current=\"step\"] .checklist-label").boundingBox();
       const mobileMetaBox = await activeMeta.boundingBox();
       expect(mobileLabelBox && mobileMetaBox && mobileMetaBox.y >= mobileLabelBox.y).toBeTruthy();

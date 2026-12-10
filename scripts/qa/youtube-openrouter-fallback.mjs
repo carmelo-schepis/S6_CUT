@@ -23,6 +23,7 @@ import { chmod, cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promi
 import { fileURLToPath } from "node:url";
 import { basename, join, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { mockOpenRouterService, mockOpenRouterUrl } from "./mock-openrouter.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const composeFile = join(root, "compose.yaml");
@@ -172,7 +173,7 @@ try {
   // writable and removable. The test hooks below exist only on this stack.
   await writeFile(overrideFile,
     `services:\n  engine:\n    user: "${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}"\n`
-    + `    environment:\n      S6_TEST_MODE: "1"\n      S6_TEST_OPENROUTER_FAILURE: "timeout"\n`);
+    + `    environment:\n      S6_TEST_MODE: "1"\n      S6_TEST_OPENROUTER_FAILURE: "timeout"\n      S6_TEST_OPENROUTER_BASE_URL: "${mockOpenRouterUrl}"\n${mockOpenRouterService}`);
   console.log(`YouTube + OpenRouter failure E2E: isolated stack "${project}" on ${url}`);
   console.log(`dataset: ${data}`);
   await run("docker", [...compose, "up", "-d", "--build"], { env });

@@ -371,6 +371,38 @@ export async function bandActivity(file, { top, height, samples = 40 }) {
   };
 }
 
+/**
+ * Largest share of a band covered by caption text in any sampled frame.
+ * Counts near-white pixels with near-black within four pixels: outlined caption
+ * glyphs have both, a blurred background never does, however bright it is.
+ */
+export async function captionTextCoverage(file, { top, height, samples = 24 }) {
+  const info = await probe(file);
+  const width = info.video.width;
+  const scratch = `${dirname(file)}/.text-${basename(file)}.raw`;
+  const fps = samples / Math.max(0.001, info.duration);
+  const result = await ffmpeg([
+    "-v", "error", "-y", "-i", containerPath(file),
+    "-vf", `crop=${width}:${height}:0:${top},fps=${fps.toFixed(6)},format=gray`,
+    "-frames:v", String(samples), "-f", "rawvideo", "-pix_fmt", "gray", containerPath(scratch),
+  ]);
+  if (result.code !== 0) throw new Error(`caption text extraction failed: ${result.stderr.slice(-400)}`);
+  const buffer = await readFile(scratch);
+  await rm(scratch, { force: true });
+  const frameBytes = width * height;
+  let maxCoverage = 0;
+  for (let offset = 0; offset + frameBytes <= buffer.length; offset += frameBytes) {
+    let text = 0;
+    for (let index = offset; index < offset + frameBytes; index += 1) {
+      if (buffer[index] < 220) continue;
+      const x = (index - offset) % width;
+      if ((x >= 4 && buffer[index - 4] <= 50) || (x < width - 4 && buffer[index + 4] <= 50)) text += 1;
+    }
+    maxCoverage = Math.max(maxCoverage, text / frameBytes);
+  }
+  return { maxCoverage };
+}
+
 /** Decoded-sample audio analysis over the whole track plus three windows. */
 export async function audioMetrics(file) {
   const info = await probe(file);

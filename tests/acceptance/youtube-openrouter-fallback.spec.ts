@@ -88,7 +88,7 @@ test.describe("Smart planning survives an OpenRouter failure on a YouTube import
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("article").filter({ hasText: "E2E OpenRouter failure" }).first())
-      .toContainText("Connected; isolated provider failure test is ready", { timeout: 30_000 });
+      .toContainText("Connected; text generation succeeded", { timeout: 30_000 });
 
     await createClipProject(page, {
       name: projectName, count: 1, mode: "Smart", aspect: "9:16", style: "Educational",

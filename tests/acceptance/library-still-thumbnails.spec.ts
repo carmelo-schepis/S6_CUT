@@ -3,6 +3,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 const fixtureRoot = process.env.S6_THUMBNAIL_FIXTURES;
+
+// Apple phones and tablets get their own mobile Library (covered by
+// ios-status-view.spec.ts); these checks drive the desktop Library page.
+test.skip(({ userAgent }) => /iPad|iPhone/.test(userAgent ?? ""),
+  "the Apple mobile shell has a separate Library page");
 const media = [
   { file: "portrait-source.mp4", title: "Still QA portrait red", channel: "red" },
   { file: "landscape-source.mp4", title: "Still QA landscape blue", channel: "blue" },

@@ -3,6 +3,7 @@ import { access as fsAccess, chmod, cp, mkdir, mkdtemp, rm, stat, writeFile } fr
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { mockOpenRouterService, mockOpenRouterUrl } from "./mock-openrouter.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -150,7 +151,7 @@ try {
   // downloads on the acceptance test's critical path.
   const modelCache = join(root, "data", "models");
   if (await directoryExists(modelCache)) await cp(modelCache, join(isolatedData, "models"), { recursive: true });
-  await writeFile(overrideFile, `services:\n  engine:\n    user: "${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}"\n    environment:\n      S6_TEST_MODE: "1"\n      S6_TEST_OPENROUTER_FAILURE: "timeout"\n`);
+  await writeFile(overrideFile, `services:\n  engine:\n    user: "${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}"\n    environment:\n      S6_TEST_MODE: "1"\n      S6_TEST_OPENROUTER_FAILURE: "timeout"\n      S6_TEST_OPENROUTER_BASE_URL: "${mockOpenRouterUrl}"\n${mockOpenRouterService}`);
   console.log("OpenRouter fallback E2E: application runs in an isolated Docker Compose stack; Playwright runs on the host against its gateway.");
   await run("docker", [...compose, "up", "-d", "--build"]);
   await waitForGateway();
