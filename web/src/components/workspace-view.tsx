@@ -618,7 +618,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
 
   return <div className="workspace-page">
     {project.batchMode === "high_volume" && <section className="batch-summary" aria-label="High-volume batch counts">
-      <p>{project.requestedCount} requested · {batchEffective === null || batchEffective === undefined ? "effective target pending FFprobe" : `${batchEffective} effective`} · {batchPlanned} planned · {batchSuccessful} successful</p>
+      <p>{project.requestedCount} requested · {batchEffective === null || batchEffective === undefined ? "effective target pending FFprobe" : `${batchEffective} effective`} · {jobLoaded ? `${batchPlanned} planned · ${batchSuccessful} successful` : "loading counts…"}</p>
       {(job?.capExplanation || project.capExplanation) && <p>{job?.capExplanation || project.capExplanation}</p>}
     </section>}
     <div className="workspace-commandbar">

@@ -481,6 +481,14 @@ describe("WorkspaceView – publication metadata, Details rename, read-only capt
     expect(summary).toHaveTextContent("limited to 300 outputs");
   });
 
+  it("does not claim zero planned or successful outputs before the job loads", () => {
+    mockGetJob.mockImplementation(() => new Promise(() => {}));
+    renderView({ project: { ...project, batchMode: "high_volume", requestedCount: 500, effectiveTarget: 300 } });
+    const summary = screen.getByRole("region", { name: "High-volume batch counts" });
+    expect(summary).toHaveTextContent("500 requested · 300 effective · loading counts…");
+    expect(summary).not.toHaveTextContent("0 planned");
+  });
+
   it("exports all 500 selected completed outputs by their real clip ids", async () => {
     const clips = Array.from({ length: 500 }, (_, index) => ({
       ...publishedJob.clips[0], id: `high-volume-${index + 1}`, index: index + 1,
