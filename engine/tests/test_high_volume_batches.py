@@ -332,6 +332,25 @@ def test_resolve_batch_target_honors_float_effective_target_from_private_checkpo
     assert private.get("effective_target") == 3.0
 
 
+@pytest.mark.parametrize("saved", [3.9, -0.5, 500.9, "3.0", "3", True, math.nan, math.inf])
+def test_resolve_batch_target_re_resolves_caps_the_planner_could_not_have_written(tmp_path: Path, saved: object) -> None:
+    """Fractions, strings, bools and non-finite values are not persisted caps.
+
+    They must not be truncated into a smaller cap, and the re-resolved target must be
+    stored as an int so the Smart planners' int(private["effective_target"]) reads work.
+    """
+    _, manager, _ = _manager(tmp_path)
+    job = Job(
+        id="invalid-target-job", project_id="invalid-target-project", mode="clip", state="recovered",
+        stage="render", stage_label="Recovered", progress=1, style="serious",
+        requested_count=500, batch_mode="high_volume",
+    )
+    private = {"count": 500, "batch_mode": "high_volume", "effective_target": saved}
+    assert manager._resolve_batch_target(job, private, 100.0) == 500
+    assert type(private["effective_target"]) is int and private["effective_target"] == 500
+    assert job.effective_target == 500
+
+
 def test_recovered_high_volume_job_honors_float_effective_target_in_private(monkeypatch, tmp_path: Path) -> None:
     """Full fast-path recovery must reuse persisted windows when the cap is 3.0."""
     from engine import jobs as jobs_module
@@ -386,8 +405,14 @@ def test_recovered_high_volume_job_honors_float_effective_target_in_private(monk
 
     recovered = db.get_job(job.id)
     assert recovered is not None
-    assert recovered.effective_target == 3
+    assert recovered.state == "complete"
+    assert recovered.effective_target == recovered.planned_count == recovered.successful_count == 3
     assert [(clip.start, clip.end) for clip in recovered.clips] == persisted_windows
+    assert all(clip.state == "complete" for clip in recovered.clips)
+    stored_project = db.get_project(project.id)
+    assert stored_project is not None
+    assert stored_project.effective_target == 3
+    assert stored_project.cap_explanation == project.cap_explanation
 
 
 def test_export_builds_a_500_output_zip_with_matching_manifest_and_credits(tmp_path: Path) -> None:
