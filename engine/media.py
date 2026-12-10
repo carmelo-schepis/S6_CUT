@@ -1858,8 +1858,23 @@ def _ass_escape(value: str) -> str:
     return safe.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}").replace("\r\n", r"\N").replace("\r", r"\N").replace("\n", r"\N")
 
 
+def _grade_filter_amount(value: object, *, default: float = 1.0) -> float:
+    """Clamp persisted look intensity, rejecting non-finite job JSON values.
+
+    Naive ``max(0.0, min(1.0, value))`` leaves ``float('nan')`` in the chain so
+    FFmpeg receives filters such as ``colorbalance=rs=nan``.
+    """
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(number):
+        return default
+    return max(0.0, min(1.0, number))
+
+
 def _shorts_grade_filter(preset: str, intensity: float, tint_color: str, tint_opacity: int) -> str:
-    amount = max(0.0, min(1.0, float(intensity)))
+    amount = _grade_filter_amount(intensity)
     if preset == "warm":
         return f"colorbalance=rs={.05 * amount:.3f}:gs={.015 * amount:.3f}:bs={-.03 * amount:.3f}"
     if preset == "cool":
