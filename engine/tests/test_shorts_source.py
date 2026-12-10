@@ -96,3 +96,13 @@ def test_text_overlay_ass_rejects_times_outside_trimmed_output(tmp_path) -> None
     ass.write_text("[Events]\n", encoding="utf-8")
     with pytest.raises(MediaError, match="fit inside the trimmed output"):
         _append_text_overlays(ass, [{"text": "Too late", "start": 2.5, "duration": 1}], duration=3, width=1080, height=1920)
+
+
+@pytest.mark.parametrize("trim_duration", [float("nan"), float("inf"), -1.0, 0.0])
+def test_text_overlay_ass_rejects_non_finite_or_nonpositive_trim_duration(tmp_path, trim_duration: float) -> None:
+    """Comparisons against NaN never fail, so bounds checks must validate trim duration first."""
+    ass = tmp_path / "overlays.ass"
+    ass.write_text("[Events]\n", encoding="utf-8")
+    overlay = {"text": "Inside", "start": 0.0, "duration": 1.0}
+    with pytest.raises(MediaError, match="fit inside the trimmed output"):
+        _append_text_overlays(ass, [overlay], duration=trim_duration, width=1080, height=1920)
