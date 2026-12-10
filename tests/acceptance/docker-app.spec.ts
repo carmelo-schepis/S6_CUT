@@ -205,31 +205,55 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await expect(page.getByRole("heading", { name: "Jobs & recovery" })).toBeVisible();
   await capture(page, "jobs");
 
+  // The Workspace follows the running job (workspace-job-selector.ts) and the engine runs one
+  // job at a time, so let the short queued above finish first; otherwise "Stop & keep" below
+  // would stop that short instead of the YouTube import. A recovered job is re-enqueued too.
+  await expect.poll(async () => (await (await page.request.get("/api/v1/jobs")).json() as { state: string }[])
+    .filter((job) => ["active", "queued", "recovered"].includes(job.state)).length, { timeout: 180_000 }).toBe(0);
+  // Every control below must target the YouTube job submitted here, never another job.
+  const controlResponse = (action: string) => page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname.endsWith(`/control/${action}`));
+  const expectControlsYoutubeJob = async (pending: ReturnType<typeof controlResponse>, action: string) => {
+    const response = await pending;
+    expect(response.ok(), `${action} succeeded`).toBe(true);
+    expect(new URL(response.url()).pathname, `${action} targeted the YouTube job`).toBe(`/api/v1/jobs/${youtubeJobId}/control/${action}`);
+  };
+
   // Exercise a real YouTube URL submission, then stop it through the user-facing UI.
   await open(page, "Projects");
   await page.getByRole("tab", { name: "YouTube" }).click();
   await page.getByLabel("YouTube URL").fill("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
   await page.getByRole("button", { name: "Fast", exact: true }).click();
+  const youtubeCreated = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/v1/jobs/clip");
   await page.getByRole("button", { name: /Create 5 (?:short )?clips/ }).click();
+  const youtubeJobId = ((await (await youtubeCreated).json()) as { job: { id: string } }).job.id;
   await expect(page.getByRole("button", { name: /Stop & keep/ })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/download|import|source/i).first()).toBeVisible();
+  const firstStop = controlResponse("stop-keep");
   await page.getByRole("button", { name: /Stop & keep/ }).click();
+  await expectControlsYoutubeJob(firstStop, "stop-keep");
   await expect(page.getByText(/Stopped|cancelled|partial/i).first()).toBeVisible({ timeout: 30_000 });
   const retryImport = page.getByRole("button", { name: /Retry import/ }).first();
   await expect(retryImport).toBeVisible({ timeout: 30_000 });
   if (await retryImport.isVisible()) {
+    const retried = controlResponse("retry-import");
     await retryImport.click();
+    await expectControlsYoutubeJob(retried, "retry-import");
     // The response itself is the durable retry evidence: the same job must
     // immediately leave cancelled_kept and expose a new queued/active phase.
     // A running import reads in the progress band; the header chip appears once the job is terminal.
-    await expect(page.locator(".workspace-page .job-strip, .workspace-commandbar .status")).toContainText(/Retrying YouTube import|Downloading YouTube source|ready|failed/i, { timeout: 30_000 });
+    // While a download is live the band shows its phase word (Retrying/Connecting/Downloading, see jobFacts).
+    await expect(page.locator(".workspace-page .job-strip, .workspace-commandbar .status")).toContainText(/Retrying|Connecting|Downloading|ready|failed/i, { timeout: 30_000 });
     await expect(retryImport).not.toBeVisible();
     await expect(page.getByText(/Retrying YouTube import|Downloading YouTube source/).first()).toBeVisible({ timeout: 30_000 });
   }
   await capture(page, "youtube-retry-active");
   const stopAfterRetry = page.getByRole("button", { name: /Stop & keep/ }).first();
   await expect(stopAfterRetry).toBeVisible({ timeout: 30_000 });
+  const secondStop = controlResponse("stop-keep");
   await stopAfterRetry.click();
+  await expectControlsYoutubeJob(secondStop, "stop-keep");
   await expect(page.getByText(/Stopped|cancelled|partial/i).first()).toBeVisible({ timeout: 30_000 });
   await capture(page, "youtube-stop");
 

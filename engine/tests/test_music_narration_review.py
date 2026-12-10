@@ -118,7 +118,8 @@ def test_youtube_403_on_primary_client_falls_back_to_android_web(tmp_path, monke
     result = media.download_youtube("https://www.youtube.com/watch?v=nHvqFw8hXh8", tmp_path / "job", settings)
     assert result.name == "source-abc.mp4"
     assert len(calls) == 2
-    assert "youtube:player_client=mweb" in calls[0]
+    # Pinned literally: mweb alone is capped at 360p now that YouTube serves HD SABR-only.
+    assert "youtube:player_client=mweb,default" in calls[0]
     assert calls[1][-3:-1] == ["--extractor-args", "youtube:player_client=android,web,web_music"]
 
 
@@ -142,7 +143,8 @@ def test_song_audio_403_on_primary_client_falls_back_to_android_web(tmp_path, mo
     result = media.download_youtube_audio("https://www.youtube.com/watch?v=WzucsC_ZUjE", target, settings)
     assert result == target and target.is_file()
     assert len(calls) == 2
-    assert "youtube:player_client=mweb" in calls[0]
+    # Pinned literally: mweb alone is capped at 360p now that YouTube serves HD SABR-only.
+    assert "youtube:player_client=mweb,default" in calls[0]
     assert calls[1][-3:-1] == ["--extractor-args", "youtube:player_client=android"]
 
 
