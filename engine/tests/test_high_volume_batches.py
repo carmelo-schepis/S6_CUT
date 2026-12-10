@@ -13,7 +13,14 @@ from pydantic import ValidationError
 
 from engine.config import Settings
 from engine.database import Database
-from engine.jobs import JobManager, _high_volume_shortfall, _high_volume_smart_candidates, _spread_temporal_items, resolve_batch_target
+from engine.jobs import (
+    JobManager,
+    _high_volume_shortfall,
+    _high_volume_smart_candidates,
+    _private_clip_count,
+    _spread_temporal_items,
+    resolve_batch_target,
+)
 from engine.library import LibraryRules
 from engine.media import (
     MediaError,
@@ -313,6 +320,32 @@ def test_recovered_high_volume_job_reuses_its_persisted_source_windows(monkeypat
     assert stored_project.effective_target == 3
     assert stored_project.cap_explanation == project.cap_explanation
     assert db.get_job_private(job.id)["count"] == 500
+
+
+@pytest.mark.parametrize("corrupt", [float("nan"), float("inf"), "not-a-number", True, -3, 0, 501])
+def test_private_clip_count_rejects_corrupt_values_without_raising(corrupt: object) -> None:
+    assert _private_clip_count(corrupt, 12) == 12
+    assert _private_clip_count(corrupt, 5.0) == 5
+
+
+def test_private_clip_count_accepts_json_whole_number_floats() -> None:
+    assert _private_clip_count(30.0, 1) == 30
+    assert _private_clip_count("48", 1) == 48
+
+
+def test_resolve_batch_target_survives_non_finite_count_in_private_json(tmp_path: Path) -> None:
+    _, manager, _ = _manager(tmp_path)
+    project = Project(
+        id="corrupt-count-project", name="Corrupt count", mode="clip", style="serious", state="queued",
+        source_name="source.mp4", source_kind="upload", requested_count=7,
+    )
+    manager.db.save_project(project)
+    job = Job(
+        id="corrupt-count-job", project_id=project.id, mode="clip", state="queued",
+        stage="queued", stage_label="Queued", progress=0, style="serious", requested_count=7,
+    )
+    private = {"count": float("nan"), "batch_mode": "standard"}
+    assert manager._resolve_batch_target(job, private, 120.0) == 7
 
 
 def test_resolve_batch_target_honors_float_effective_target_from_private_checkpoint(tmp_path: Path) -> None:
