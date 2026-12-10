@@ -113,7 +113,7 @@ async function recordPublicMetadata() {
   const raw = await capture("docker", [...compose, "exec", "-T", "engine", "yt-dlp",
     "--no-playlist", "--no-warnings", "--simulate", "--dump-single-json",
     "--format", selector,
-    "--extractor-args", "youtube:player_client=mweb",
+    "--extractor-args", "youtube:player_client=mweb,default",
     "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot-provider:4416",
     youtubeUrl], { env, timeoutMs: 300_000 });
   const start = raw.indexOf("{");

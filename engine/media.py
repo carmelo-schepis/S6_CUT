@@ -65,12 +65,13 @@ DELIVERY_AUDIO_RATE = "48000"
 # the delivery ceiling. The progressive branch is only a compatibility fallback
 # for videos that do not expose a mergeable video+audio pair.
 YOUTUBE_FORMAT_SELECTOR = "bv*[height<=1080]+ba/b[height<=1080]"
-# YouTube now binds full-length Google Video Server access to a per-video
+# YouTube binds full-length Google Video Server access to a per-video
 # Proof-of-Origin token for the mweb client. The provider is an internal Compose
 # service; keeping its URL here ensures every production download uses the same
-# token-aware path that exposes the complete high-resolution streams.
+# token-aware path. mweb stays first, but YouTube now serves its high-resolution
+# streams SABR-only (no URL), so yt-dlp's default clients follow it to supply them.
 YOUTUBE_EXTRACTOR_ARGS = (
-    "youtube:player_client=mweb",
+    "youtube:player_client=mweb,default",
     "youtubepot-bgutilhttp:base_url=http://pot-provider:4416",
 )
 
@@ -725,7 +726,7 @@ def download_youtube(
     except (TranscriptionCancelled, DownloadStalled):
         raise
     except MediaError as exc:
-        # The mweb client can be refused for the video stream (HTTP 403) while
+        # The primary clients can be refused for the video stream (HTTP 403) while
         # the android/web clients still serve it. Fall back to them once.
         if "HTTP Error 403" not in str(exc):
             raise
@@ -767,7 +768,7 @@ def download_youtube_audio(
     except (TranscriptionCancelled, DownloadStalled):
         raise
     except MediaError as exc:
-        # Same fallback as the video import: the mweb client can be refused
+        # Same fallback as the video import: the primary clients can be refused
         # for an audio stream (HTTP 403) that android/web still serves.
         if "HTTP Error 403" not in str(exc):
             raise
