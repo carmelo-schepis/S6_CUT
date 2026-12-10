@@ -1896,9 +1896,17 @@ def _append_text_overlays(path: Path, overlays: list[dict[str, Any]], duration: 
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             color = "#ffffff"
         red, green, blue = color[1:3], color[3:5], color[5:7]
-        size = max(8, min(240, round(float(item.get("size", 48)) * height / 1920)))
-        x = round(max(0, min(1, float(item.get("x", .5))) * width))
-        y = round(max(0, min(1, float(item.get("y", .5))) * height))
+        try:
+            size_value = float(item.get("size", 48))
+            x_value = float(item.get("x", 0.5))
+            y_value = float(item.get("y", 0.5))
+        except (TypeError, ValueError) as exc:
+            raise MediaError("Text overlay layout must use finite numbers") from exc
+        if not all(math.isfinite(value) for value in (size_value, x_value, y_value)):
+            raise MediaError("Text overlay layout must use finite numbers")
+        size = max(8, min(240, round(size_value * height / 1920)))
+        x = round(max(0, min(1, x_value)) * width)
+        y = round(max(0, min(1, y_value)) * height)
         tag = f"{{\\an5\\pos({x},{y})\\fs{size}\\1c&H{blue}{green}{red}&\\bord2\\shad1}}"
         events.append(f"Dialogue: 30,{_ass_time(start)},{_ass_time(end)},Caption,,0,0,0,,{tag}{text}")
     if events:

@@ -96,3 +96,16 @@ def test_text_overlay_ass_rejects_times_outside_trimmed_output(tmp_path) -> None
     ass.write_text("[Events]\n", encoding="utf-8")
     with pytest.raises(MediaError, match="fit inside the trimmed output"):
         _append_text_overlays(ass, [{"text": "Too late", "start": 2.5, "duration": 1}], duration=3, width=1080, height=1920)
+
+
+@pytest.mark.parametrize("field", ["size", "x", "y"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_text_overlay_ass_rejects_non_finite_layout(tmp_path, field: str, value: float) -> None:
+    ass = tmp_path / "overlays.ass"
+    ass.write_text("[Events]\n", encoding="utf-8")
+    overlay = {"text": "Bad layout", "start": 0, "duration": 1, "size": 48, "x": 0.25, "y": 0.75}
+    overlay[field] = value
+    before = ass.read_text(encoding="utf-8")
+    with pytest.raises(MediaError, match="finite numbers"):
+        _append_text_overlays(ass, [overlay], duration=2, width=1080, height=1920)
+    assert ass.read_text(encoding="utf-8") == before
