@@ -102,6 +102,24 @@ def test_long_source_shortfall_uses_real_candidate_capacity_without_short_source
     assert "effective target is 173" in reason
 
 
+def test_spread_temporal_items_rejects_non_finite_or_fractional_requested() -> None:
+    """Corrupt high-volume caps must fail closed instead of raising from ``range()``."""
+    starts = [float(index) for index in range(10)]
+    for bad in (math.nan, math.inf, 3.5, True):
+        assert _spread_temporal_items(starts, bad) == []
+    assert len(_spread_temporal_items(starts, 5)) == 5
+
+
+def test_high_volume_smart_candidates_reject_non_integer_or_non_finite_count() -> None:
+    words = [
+        {"text": f"word{index}", "start": index * 0.5, "end": index * 0.5 + 0.4, "confidence": 0.9}
+        for index in range(50)
+    ]
+    assert len(_high_volume_smart_candidates(words, "educational", 5, 8.0, 16.0, 50.0)) == 5
+    for bad in (math.nan, math.inf, 3.5):
+        assert _high_volume_smart_candidates(words, "educational", bad, 8.0, 16.0, 50.0) == []
+
+
 def test_high_volume_smart_shortfall_reduces_count_without_losing_timeline_coverage() -> None:
     starts = [index * 2.0 for index in range(400)]
 
