@@ -257,6 +257,27 @@ def test_source_preview_helpers_normalise_titles_and_never_raise_on_bad_images()
     assert source_preview.ensure_preview(tmp_path / "missing", tmp_path / "other.jpg", settings.ffmpeg) is False
 
 
+def test_ensure_preview_rejects_soi_only_jpeg(tmp_path, monkeypatch):
+    """ffmpeg must not publish a preview that is only a JPEG start-of-image marker."""
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    (source_dir / "source-poster.webp").write_bytes(b"not-a-real-image-but-nonempty")
+    preview = tmp_path / "preview.jpg"
+
+    def fake_run(command, timeout=20):
+        Path(command[-1]).write_bytes(b"\xff\xd8")
+
+    monkeypatch.setattr(source_preview, "run", fake_run)
+    assert source_preview.ensure_preview(source_dir, preview, "ffmpeg") is False
+    assert not source_preview.has_preview(preview)
+
+
+def test_has_preview_ignores_existing_soi_only_jpeg(tmp_path):
+    preview = tmp_path / "preview.jpg"
+    preview.write_bytes(b"\xff\xd8")
+    assert not source_preview.has_preview(preview)
+
+
 def test_download_manager_records_title_and_poster_then_falls_back_to_a_video_frame(monkeypatch):
     tmp_path = _tmpdir()
     settings = replace(app_settings, data_path=tmp_path / "data", max_long_source_seconds=3600)
