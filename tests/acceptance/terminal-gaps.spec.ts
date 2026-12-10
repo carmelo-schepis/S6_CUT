@@ -108,7 +108,10 @@ async function open(page: Page, label: string) {
 }
 
 async function assertFocusedControlVisible(page: Page) {
-  await page.getByRole("button", { name: "Projects", exact: true }).focus();
+  await expect(page.locator("#root")).not.toHaveAttribute("inert");
+  const projects = page.getByRole("button", { name: "Projects", exact: true });
+  await projects.focus();
+  await expect(projects).toBeFocused();
   expect(await page.evaluate(() => {
     const element = document.activeElement;
     if (!element) return false;
@@ -145,7 +148,7 @@ test("terminal exact viewport, screenshot, and ZIP evidence", async ({ browser, 
     await page.waitForTimeout(400);
     diagnostics.measurements.push(await measure(page, "workspace", { width, height }));
     await open(page, "Shorts Editor");
-    await expect(page.getByRole("heading", { name: "Editor" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Editor", exact: true })).toBeVisible();
     diagnostics.measurements.push(await measure(page, "shorts-editor", { width, height }));
     await page.screenshot({ path: path.join(artifacts, `${name}-shorts-editor.png`), fullPage: true });
     await open(page, "Jobs");

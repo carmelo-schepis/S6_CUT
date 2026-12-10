@@ -107,20 +107,23 @@ test.describe("§6.4 Shorts Editor", () => {
 });
 
 test.describe("§6.6 Jobs", () => {
-  test("job cards carry a mode tag and only unsettled jobs show a progress bar", async ({ page }) => {
+  test("only legacy job cards carry a mode tag", async ({ page }) => {
     await boot(page);
     await rail(page, "Jobs");
     await expect(page.locator(".job-card, article").first()).toBeVisible({ timeout: 30_000 });
-    const settled = await page.evaluate(() => {
-      const cards = [...document.querySelectorAll("#main-content article")];
-      return cards.map((c) => ({
-        text: (c.textContent || "").slice(0, 80),
-        hasProgress: !!c.querySelector(".progress-wrap"),
-      }));
-    });
-    expect(settled.length, "the Jobs screen should list jobs").toBeGreaterThan(0);
-    const tagged = settled.filter((c) => /CLIP/i.test(c.text));
-    expect(tagged.length, "every remaining job card should carry a CLIP tag").toBe(settled.length);
+    // Since f3e3099 a clip job carries no mode tag; only a non-clip (retired mode) job is tagged "Legacy".
+    const jobs = await (await page.request.get("/api/v1/jobs")).json() as { id: string; mode: string }[];
+    const modes = new Map(jobs.map((job) => [job.id, job.mode]));
+    const cards = await page.locator("#main-content article.job-card").evaluateAll((nodes) => nodes.map((card) => ({
+      id: card.getAttribute("data-job-id") || "",
+      tag: card.querySelector(".job-mode")?.textContent?.trim() ?? null,
+    })));
+    expect(cards.length, "the Jobs screen should list jobs").toBeGreaterThan(0);
+    for (const card of cards) {
+      const mode = modes.get(card.id);
+      expect(mode, `job ${card.id} is known to the engine`).toBeTruthy();
+      expect(card.tag, `job ${card.id} (${mode}) mode tag`).toBe(mode === "clip" ? null : "Legacy");
+    }
   });
 
   test("Open navigates to that project's Workspace", async ({ page }) => {
