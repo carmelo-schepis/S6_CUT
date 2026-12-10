@@ -178,19 +178,16 @@ def _persisted_batch_target(value: object) -> int | None:
 
     Private JSON may deserialize whole-number targets as floats; those caps must
     be honored during recovery the same as the integer values the planner wrote.
+    Anything else (fractions, strings, bools, non-finite or out-of-range numbers)
+    is not a cap the planner could have written, so the target is re-resolved.
     """
-    if value is None or isinstance(value, bool):
+    if isinstance(value, bool):
         return None
-    if isinstance(value, int):
-        number = value
-    else:
-        try:
-            number = int(float(value))
-        except (TypeError, ValueError, OverflowError):
-            return None
-        if not math.isfinite(float(value)):
-            return None
-    return number if 0 <= number <= 500 else None
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and 0 <= value <= 500:
+        return value
+    return None
 
 
 def _spread_temporal_items(items, requested: int):
