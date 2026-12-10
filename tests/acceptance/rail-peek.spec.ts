@@ -61,6 +61,7 @@ test.describe("rail peek", () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".app-rail")).toBeVisible();
+    await expect(page.locator("#root")).not.toHaveAttribute("inert");
     await page.mouse.move(1000, 700);
     await expect.poll(() => railWidth(page)).toBeLessThan(100);
     await page.getByRole("button", { name: "Library", exact: true }).focus();

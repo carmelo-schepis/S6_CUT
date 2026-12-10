@@ -73,6 +73,8 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await expect(page).toHaveTitle(/S6_cut/i);
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
   await expect(page.getByText("Local engine ready")).toBeVisible({ timeout: 60_000 });
+  // The app is painted under the startup splash while #root is inert; wait for the reveal.
+  await expect(page.locator("#root")).not.toHaveAttribute("inert");
   await capture(page, "desktop-projects");
 
   // Basic keyboard/focus and responsive evidence.
@@ -103,7 +105,12 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await open(page, "Jobs");
   const completedJobCard = page.locator(`.job-card[data-project-id="${browserProject!.id}"]`);
   await expect(completedJobCard).toContainText(/complete/i);
-  await expect(completedJobCard).toContainText(/5 outputs ready/);
+  // The 4.3 s fixture is shorter than any selectable minimum clip length, so the engine
+  // makes one full-source clip and says why; the card must report the job's real count.
+  const jobList = await (await page.request.get("/api/v1/jobs")).json() as { projectId: string; successfulCount: number }[];
+  const completedJob = jobList.find((job) => job.projectId === browserProject!.id);
+  expect(completedJob?.successfulCount ?? 0, "the Fast job produced at least one output").toBeGreaterThan(0);
+  await expect(completedJobCard).toContainText(new RegExp(`\\b${completedJob!.successfulCount} outputs? ready`));
   await open(page, "Workspace");
   await page.getByRole("tab", { name: "Media" }).click();
   await expect(page.getByRole("tabpanel", { name: "Media" })).toBeVisible();
@@ -127,7 +134,6 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
 
   // Shorts Editor: real source preview, local assistant proposal, and output list.
   await open(page, "Shorts Editor");
-  await expect(page.getByRole("heading", { name: "Editor" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Editor" })).toBeVisible();
   await expect(page.getByText("Trim an authorised video into a social-ready clip. Choose the section, output shape, and subtitles, then queue the render.")).toHaveCount(0);
   await page.setViewportSize({ width: 768, height: 1024 });
@@ -148,7 +154,7 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await expect(page.getByRole("button", { name: "Reject" })).toBeVisible();
   await expect(page.getByLabel("Aspect ratio")).toHaveValue("9:16");
   await expect(page.getByText("Unsaved edits")).not.toBeVisible();
-  await expect(page.getByRole("button", { name: "Undo" })).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
   await capture(page, "proposal-pending");
   await page.getByRole("button", { name: "Reject" }).click();
   await expect(page.getByLabel("Aspect ratio")).toHaveValue("9:16");
@@ -159,13 +165,13 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await page.getByRole("button", { name: "Apply proposal" }).click();
   await expect(page.getByLabel("Aspect ratio")).toHaveValue("1:1");
   await expect(page.getByText("Unsaved edits")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
   await capture(page, "proposal-applied");
   await page.getByRole("button", { name: "Close clips and assistant" }).click();
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByLabel("Aspect ratio")).toHaveValue("9:16");
   await expect(page.getByText("All changes saved")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Undo" })).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
   await capture(page, "proposal-undone");
   await openClips(page);
   await page.locator('input[aria-label="Editing request"]').fill("Change the aspect ratio to 1:1 now.");
@@ -173,7 +179,7 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await expect(page.locator(".assistant-messages").getByText(/Applied locally/).last()).toBeVisible();
   await expect(page.getByLabel("Aspect ratio")).toHaveValue("1:1");
   await page.getByRole("button", { name: "Close clips and assistant" }).click();
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByText("All changes saved")).toBeVisible();
   const shortResponse = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/jobs/shorts/source");
   await page.getByRole("button", { name: "Queue short" }).click();
