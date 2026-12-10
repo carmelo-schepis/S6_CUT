@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import math
 
+import pytest
+
 from engine.selection import _score, _score_music, select_candidates
 
 
@@ -164,3 +166,18 @@ def test_music_styles_prefer_their_intended_lyric_window() -> None:
     # Speech weighting is unchanged and separate from the music table.
     assert STYLE_WEIGHTS["hype"]["hook"] == 1.55
     assert MUSIC_STYLE_WEIGHTS["hype"] is not STYLE_WEIGHTS["hype"]
+
+
+def test_clip_from_candidate_ignores_non_finite_confidence_values() -> None:
+    """Whisper can emit NaN confidence on individual words; averaging must not
+    poison the Clip model during smart planning."""
+    from engine.selection import Candidate, clip_from_candidate, _score
+
+    words = [
+        {"text": "Hello", "start": 0.0, "end": 0.5, "confidence": float("nan")},
+        {"text": "world.", "start": 0.5, "end": 5.0, "confidence": 0.8},
+    ]
+    candidate = Candidate(0.0, 5.0, words, _score(words, "funny", 10))
+    clip = clip_from_candidate(candidate, 1)
+    assert clip.confidence == pytest.approx(0.8)
+    assert clip.opening_line.startswith("Hello")
