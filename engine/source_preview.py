@@ -21,8 +21,10 @@ from .media import MediaError, _metadata_text, run
 PREVIEW_NAME = "preview.jpg"
 _RAW_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 _PREVIEW_WIDTH = 640
-# ffprobe can emit a handful of bytes that still begin with the JPEG SOI marker.
-_MIN_PUBLISHED_PREVIEW_BYTES = 256
+# A preview is usable only when it is a whole JPEG: start (SOI) and end (EOI)
+# markers present. The floor only rejects marker-only junk; the smallest real
+# ffmpeg preview (a tiny solid-colour still) is about 220 bytes.
+_MIN_PREVIEW_BYTES = 128
 # A raw still that ffmpeg could not read is retried only after it changes, so a
 # corrupt thumbnail never makes every status poll spawn another ffmpeg.
 _failed: dict[str, tuple[int, int]] = {}
@@ -53,18 +55,16 @@ def _raw_still(source_dir: Path) -> Path | None:
     return max(stills, key=lambda item: item.stat().st_mtime_ns, default=None)
 
 
-def _is_jpeg(path: Path) -> bool:
-    try:
-        with path.open("rb") as image:
-            return image.read(2) == b"\xff\xd8"
-    except OSError:
-        return False
-
-
 def _usable_preview(path: Path) -> bool:
-    """True when the still is large enough to be a real ffmpeg JPEG, not SOI-only junk."""
+    """Sanity check for our ffmpeg output: big enough and bounded by JPEG SOI/EOI markers."""
     try:
-        return path.is_file() and path.stat().st_size >= _MIN_PUBLISHED_PREVIEW_BYTES and _is_jpeg(path)
+        if not path.is_file() or path.stat().st_size < _MIN_PREVIEW_BYTES:
+            return False
+        with path.open("rb") as image:
+            if image.read(2) != b"\xff\xd8":
+                return False
+            image.seek(-2, os.SEEK_END)
+            return image.read(2) == b"\xff\xd9"
     except OSError:
         return False
 

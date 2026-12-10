@@ -270,12 +270,60 @@ def test_ensure_preview_rejects_soi_only_jpeg(tmp_path, monkeypatch):
     monkeypatch.setattr(source_preview, "run", fake_run)
     assert source_preview.ensure_preview(source_dir, preview, "ffmpeg") is False
     assert not source_preview.has_preview(preview)
+    assert not preview.exists() and not (tmp_path / "preview.tmp.jpg").exists()
+
+
+def test_ensure_preview_rejects_truncated_jpeg(tmp_path, monkeypatch):
+    """A JPEG that starts correctly but never reaches its end marker is not published."""
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    (source_dir / "source-poster.webp").write_bytes(b"not-a-real-image-but-nonempty")
+    preview = tmp_path / "preview.jpg"
+    truncated = b"\xff\xd8\xff\xe0" + b"\x00" * 600
+
+    def fake_run(command, timeout=20):
+        Path(command[-1]).write_bytes(truncated)
+
+    monkeypatch.setattr(source_preview, "run", fake_run)
+    assert source_preview.ensure_preview(source_dir, preview, "ffmpeg") is False
+    assert not preview.exists() and not (tmp_path / "preview.tmp.jpg").exists()
+    preview.write_bytes(truncated)
+    assert not source_preview.has_preview(preview)
 
 
 def test_has_preview_ignores_existing_soi_only_jpeg(tmp_path):
     preview = tmp_path / "preview.jpg"
     preview.write_bytes(b"\xff\xd8")
     assert not source_preview.has_preview(preview)
+    preview.write_bytes(b"\xff\xd8\xff\xd9")
+    assert not source_preview.has_preview(preview)
+    preview.write_bytes(b"")
+    assert not source_preview.has_preview(preview)
+    assert not source_preview.has_preview(tmp_path / "missing.jpg")
+
+
+def test_ensure_preview_accepts_a_tiny_but_complete_ffmpeg_jpeg(tmp_path, monkeypatch):
+    """A real preview from a very small poster can be well under 256 bytes; it is still a JPEG."""
+    if not shutil.which(app_settings.ffmpeg):
+        pytest.skip("FFmpeg is required to build a real still")
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    subprocess.run([app_settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=1",
+                    "-frames:v", "1", str(source_dir / "source-poster.png")], check=True, capture_output=True)
+    preview = tmp_path / "preview.jpg"
+    assert source_preview.ensure_preview(source_dir, preview, app_settings.ffmpeg) is True
+    assert source_preview.has_preview(preview)
+    data = preview.read_bytes()
+    assert data[:2] == b"\xff\xd8" and data[-2:] == b"\xff\xd9"
+    # ffmpeg 7 encodes this 16x16 still to ~221 bytes, which a fixed 256-byte
+    # floor wrongly rejected. Only the structural markers are asserted, since
+    # other encoder versions may write a slightly different size.
+
+    def must_not_run(command, timeout=20):
+        raise AssertionError("an existing complete preview must not be re-encoded")
+
+    monkeypatch.setattr(source_preview, "run", must_not_run)
+    assert source_preview.ensure_preview(source_dir, preview, app_settings.ffmpeg) is True
 
 
 def test_download_manager_records_title_and_poster_then_falls_back_to_a_video_frame(monkeypatch):
