@@ -83,7 +83,7 @@ try {
   await mkdir(dataPath, { recursive: false });
   await chmod(dataPath, 0o777);
   await mkdir(artifacts, { recursive: true });
-  await writeFile(overridePath, `services:\n  engine:\n    image: ${engineImage}\n`);
+  await writeFile(overridePath, `services:\n  data-init:\n    image: ${engineImage}\n  engine:\n    image: ${engineImage}\n`);
 
   console.log(`Recent clips acceptance: isolated Compose project ${project}`);
   console.log(`Disposable data: ${dataPath}`);
@@ -104,7 +104,7 @@ try {
   const seeded = await fetch(`${url}/api/v1/library/recent-clips?search=&page=1&page_size=12`).then((response) => response.json());
   if (seeded.total <= 12 || seeded.items.length !== 12 || !seeded.hasMore) throw new Error("Seeded app does not expose a paginated output set");
 
-  run("npx", ["playwright", "test", "--config", "playwright.config.ts", "tests/acceptance/recent-clips-assets.spec.ts"], environment);
+  run("npx", ["playwright", "test", "--config", "playwright.config.ts", "--project=Desktop Chromium", "tests/acceptance/recent-clips-assets.spec.ts"], environment);
   run("docker", composeArgs().concat(["restart", "engine"]), environment);
   await waitForApp(url, engineUrl);
   const afterRestart = await fetch(`${url}/api/v1/library/recent-clips?search=&page=1&page_size=12`).then((response) => response.json());
@@ -119,7 +119,7 @@ try {
     ...environment,
     S6_PLAYWRIGHT_ARTIFACTS: join("test-artifacts", project, "post-restart"),
   };
-  run("npx", ["playwright", "test", "--config", "playwright.config.ts", "tests/acceptance/recent-clips-projects.spec.ts"], postRestartEnvironment);
+  run("npx", ["playwright", "test", "--config", "playwright.config.ts", "--project=Desktop Chromium", "tests/acceptance/recent-clips-projects.spec.ts"], postRestartEnvironment);
   console.log("Isolated browser suites passed; engine restart retained the empty Recent clips state before the follow-up disposable job.");
   exitCode = 0;
 } finally {
@@ -132,7 +132,7 @@ try {
       run("docker", [
         "run", "--rm", "--user", "0:0", "--volume", `${dataPath}:${dataPath}`,
         "--entrypoint", "python", engineImage, "-c",
-        `from pathlib import Path; import shutil; root=Path(${JSON.stringify(dataPath)}); [shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink() for p in root.iterdir()]`,
+        `from pathlib import Path; import os, shutil; root=Path(${JSON.stringify(dataPath)}); [shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink() for p in root.iterdir()]; os.chown(root, ${process.getuid()}, ${process.getgid()})`,
       ], composeEnvironment);
     } catch { /* The image may not exist if the build failed before creating it. */ }
     await chmod(dataPath, 0o777).catch(() => undefined);

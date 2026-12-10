@@ -202,7 +202,7 @@ const stackEnv = {
 };
 const prebuilt = Boolean(process.env.S6_EDITING_ENGINE_IMAGE);
 await writeFile(overrideFile, prebuilt
-  ? `services:\n  engine:\n    image: ${process.env.S6_EDITING_ENGINE_IMAGE}\n  web:\n    image: ${process.env.S6_EDITING_WEB_IMAGE}\n`
+  ? `services:\n  data-init:\n    image: ${process.env.S6_EDITING_ENGINE_IMAGE}\n  engine:\n    image: ${process.env.S6_EDITING_ENGINE_IMAGE}\n  web:\n    image: ${process.env.S6_EDITING_WEB_IMAGE}\n`
   : "services: {}\n");
 const compose = ["compose", "-p", project, "--env-file", emptyEnvFile, "-f", join(root, "compose.yaml"), "-f", overrideFile];
 

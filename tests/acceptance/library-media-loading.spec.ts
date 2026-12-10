@@ -7,6 +7,11 @@ const fixtureRoot = process.env.S6_THUMBNAIL_FIXTURES;
 
 test.use({ serviceWorkers: "block" });
 
+// Apple phones and tablets get their own mobile Library (covered by
+// ios-status-view.spec.ts); these checks drive the desktop Library page.
+test.skip(({ userAgent }) => /iPad|iPhone/.test(userAgent ?? ""),
+  "the Apple mobile shell has a separate Library page");
+
 async function installLargeLibrary(page: Page) {
   expect(process.env.S6_ACCEPTANCE_ISOLATED, "150-asset setup mutates the Library and requires a dedicated disposable app").toBe("1");
   expect(process.env.S6_ACCEPTANCE_URL, "set an isolated acceptance URL explicitly").toBeTruthy();
@@ -74,16 +79,17 @@ test.describe("Library media loading", () => {
     await openLibrary(page);
 
     await expect(page.locator(".asset-card")).toHaveCount(60);
+    // Image limits below allow for five cards per row (since #75).
     await expect(page.getByRole("button", { name: /Show 60 more of 150/ })).toBeVisible();
     await expect.poll(() => page.locator("img[src]").count()).toBeGreaterThan(0);
-    expect(await page.locator("img[src]").count(), "only the viewport and its small margin may load stills").toBeLessThanOrEqual(24);
+    expect(await page.locator("img[src]").count(), "only the viewport and its small margin may load stills").toBeLessThanOrEqual(30);
     expect(await page.locator("video[src]").count(), "cards must not mount source videos").toBe(0);
 
     await page.getByRole("button", { name: /Show 60 more of 150/ }).click();
     await expect(page.locator(".asset-card")).toHaveCount(120);
     await page.getByText("Preview load asset 119").scrollIntoViewIfNeeded();
     await expect.poll(() => page.locator("img[src]").count()).toBeGreaterThan(0);
-    expect(await page.locator("img[src]").count(), "thumbnail assignments remain bounded after scrolling").toBeLessThanOrEqual(32);
+    expect(await page.locator("img[src]").count(), "thumbnail assignments remain bounded after scrolling").toBeLessThanOrEqual(40);
     expect(await page.locator("video[src]").count()).toBe(0);
     await page.getByRole("button", { name: /Show 30 more of 150/ }).click();
     await expect(page.locator(".asset-card")).toHaveCount(150);
@@ -92,7 +98,9 @@ test.describe("Library media loading", () => {
     expect(avoidableFailures, avoidableFailures.join("\n")).toEqual([]);
     expect(failures.length, "unmounting distant cards must not create an abort storm").toBeLessThanOrEqual(48);
     expect(mediaRequests.filter((request) => request.url.includes(".mp4")), "browsing does not request full source videos").toEqual([]);
-    expect(mediaRequests.filter((request) => request.url.includes("/thumbnail?")).length, "thumbnail requests remain bounded across the initial view, one distant scroll, and one show-more scroll").toBeLessThanOrEqual(96);
+    const thumbnailPaths = mediaRequests.filter((request) => request.url.includes("/thumbnail?")).map((request) => new URL(request.url).pathname);
+    expect(new Set(thumbnailPaths).size, "no thumbnail is requested twice").toBe(thumbnailPaths.length);
+    expect(thumbnailPaths.length, "thumbnail requests remain bounded across the initial view, one distant scroll, and one show-more scroll").toBeLessThanOrEqual(120);
     expect(mediaRequests.filter((request) => request.url.includes("/thumbnail?")).every((request) => request.resourceType === "image")).toBe(true);
     expect(thumbnailStatuses.every((status) => status === 200), JSON.stringify(thumbnailStatuses)).toBe(true);
     expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);

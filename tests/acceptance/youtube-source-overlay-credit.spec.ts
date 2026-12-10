@@ -27,7 +27,7 @@ const runMediaTool = (tool: string, args: string[], encoding?: BufferEncoding) =
   "-v", `${root}:/work`, "--entrypoint", tool, mediaImage, ...args,
 ], encoding ? { encoding } : undefined);
 
-test("renders a clean Smart YouTube Short with a bottom-edge creator credit", async ({ page }) => {
+test("renders a clean Smart YouTube Short with a lower-centre creator credit", async ({ page }) => {
   test.setTimeout(deadlineMs + 60_000);
   await fs.mkdir(artifacts, { recursive: true });
   const projectName = `YouTube source overlay credit ${Date.now()}`;
@@ -88,10 +88,10 @@ test("renders a clean Smart YouTube Short with a bottom-edge creator credit", as
     const creditStyle = ass.split("\n").find((line) => line.startsWith("Style: Credit,"));
     expect(creditStyle).toBeTruthy();
     const creditFields = creditStyle!.slice("Style: ".length).split(",");
-    expect(["1", "3"]).toContain(creditFields[18]);
-    expect(Number(creditFields[21])).toBe(Math.max(12, Math.round(1920 * .0125)));
-    expect(Number(creditFields[21])).toBeLessThanOrEqual(1920 * .02);
-    expect(ass).toMatch(/^Dialogue: 2,0,0:00:/m);
+    // Smart speech centres the credit 14% above the bottom edge (write_ass in engine/media.py).
+    expect(creditFields[18]).toBe("2");
+    expect(Number(creditFields[21])).toBe(Math.round(1920 * .14));
+    expect(ass).toMatch(/^Dialogue: 2,0:00:[^\r\n]*,Credit,/m);
     expect(ass).not.toMatch(/^Dialogue: \d+,.*?,Visual,/m);
     expect(ass).not.toMatch(/,Visual,,.*(?:Key idea|GPT)/);
     expect(ass).toMatch(/^Dialogue: 10,/m);

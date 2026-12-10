@@ -112,9 +112,11 @@ test.describe("§6.2 Projects", () => {
     const more = page.getByRole("button", { name: "More clips" });
     const label = page.locator(".create-button");
 
-    for (let i = 0; i < 40; i += 1) await fewer.click();
+    for (let i = 0; i < 40 && await fewer.isEnabled(); i += 1) await fewer.click();
+    await expect(fewer).toBeDisabled();
     await expect(label).toHaveText(/Create 1 short clip$/);
-    for (let i = 0; i < 40; i += 1) await more.click();
+    for (let i = 0; i < 40 && await more.isEnabled(); i += 1) await more.click();
+    await expect(more).toBeDisabled();
     await expect(label).toHaveText(/Create 30 short clips$/);
 
     for (let i = 0; i < 28; i += 1) await fewer.click();

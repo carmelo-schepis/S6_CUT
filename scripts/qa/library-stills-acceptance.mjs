@@ -80,7 +80,7 @@ try {
   await chmod(dataPath, 0o777);
   await mkdir(fixturePath, { recursive: true });
   await chmod(fixturePath, 0o777);
-  await writeFile(overridePath, "services:\n  engine:\n    image: " + project + "-engine:review\n");
+  await writeFile(overridePath, "services:\n  data-init:\n    image: " + project + "-engine:review\n  engine:\n    image: " + project + "-engine:review\n");
   console.log(JSON.stringify({ project, dataPath, url, engineUrl, artifactPath, fixturePath, browserImage: "mcr.microsoft.com/playwright:v1.63.0-noble" }, null, 2));
 
   run("docker", ["build", "--tag", `${project}-engine:review`, "--file", "engine/Dockerfile", "."]);
@@ -109,7 +109,7 @@ try {
   }
   if (!keep) {
     try {
-      run("docker", ["run", "--rm", "--user", "0:0", "--volume", `${dataPath}:${dataPath}`, "--entrypoint", "python", `${project}-engine:review`, "-c", `from pathlib import Path; import shutil; root=Path(${JSON.stringify(dataPath)}); [shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink() for p in root.iterdir()]`]);
+      run("docker", ["run", "--rm", "--user", "0:0", "--volume", `${dataPath}:${dataPath}`, "--entrypoint", "python", `${project}-engine:review`, "-c", `from pathlib import Path; import os, shutil; root=Path(${JSON.stringify(dataPath)}); [shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink() for p in root.iterdir()]; os.chown(root, ${process.getuid()}, ${process.getgid()})`]);
     } catch { /* engine image or data volume may not exist yet */ }
     await rm(dataPath, { recursive: true, force: true }).catch((error) => console.error("Isolated data cleanup needs operator attention:", error));
     await rm(overridePath, { force: true });

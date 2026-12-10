@@ -130,9 +130,9 @@ test("burns a legible YouTube creator credit for eight seconds, fades it out, an
   const burnArtifact = path.join(artifacts, path.basename(burnPath));
   await fs.copyFile(burnPath, burnArtifact);
   const burnAss = await fs.readFile(burnPath, "utf8");
-  const matchingCredits = burnAss.match(/^Dialogue: 2,0,0:00:09\.00,Credit,,0,0,0,,\{\\fad\(0,1000\)\}Source: /gm) ?? [];
+  const matchingCredits = burnAss.match(/^Dialogue: 2,0:00:00\.00,0:00:09\.00,Credit,,0,0,0,,\{\\fad\(0,1000\)\}Source: /gm) ?? [];
   expect(matchingCredits).toHaveLength(1);
-  expect((burnAss.match(/^Dialogue: \d+,\d+,\d+:[^\r\n]*,Credit,/gm) ?? [])).toHaveLength(1);
+  expect((burnAss.match(/^Dialogue: \d+,[^\r\n]*,Credit,/gm) ?? [])).toHaveLength(1);
   const captionSidecar = names.find((name) => /\.(?:ass|srt|vtt)$/.test(name) && !name.endsWith(".burn.ass"));
   if (captionSidecar) {
     const sidecar = await fs.readFile(path.join(clipDir, captionSidecar), "utf8");
@@ -147,7 +147,7 @@ test("burns a legible YouTube creator credit for eight seconds, fades it out, an
   const duration = Number(apiClip.duration);
   expect(duration).toBeGreaterThanOrEqual(15);
   const withoutCreditPath = path.join(artifacts, "without-credit.ass");
-  const withoutCredit = burnAss.replace(/^Dialogue: 2,0,[^\r\n]*,Credit,[^\r\n]*\r?\n?/m, "");
+  const withoutCredit = burnAss.replace(/^Dialogue: 2,[^\r\n]*,Credit,[^\r\n]*\r?\n?/m, "");
   expect(withoutCredit).not.toBe(burnAss);
   await fs.writeFile(withoutCreditPath, withoutCredit);
   const crop = alignment === 3 ? "crop=540:160:540:1760" : "crop=540:160:0:1760";

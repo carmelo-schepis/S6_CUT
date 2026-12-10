@@ -32,7 +32,7 @@ async function compareVideoRegion(page: Page, captionPath: string, controlPath: 
     canvas.height = 1920;
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("downloaded-video pixel sampler unavailable");
-    const x = 583, y = 941, width = 151, height = 192;
+    const x = 585, y = 1440, width = 90, height = 120;
     const samples: { time: number; meanAbsoluteDifference: number; changedPixels: number; saturatedPixels: number }[] = [];
     for (const requested of timestamps) {
       for (const video of [caption, control]) {

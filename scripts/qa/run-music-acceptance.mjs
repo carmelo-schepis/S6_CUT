@@ -111,7 +111,7 @@ if (cacheCopy.status !== 0) {
   fail(`isolated engine container could not copy the locally cached Whisper model (${cacheCopy.stderr?.trim() || cacheCopy.stdout?.trim()})`);
 }
 const override = join(artifacts, `${project}.compose.yaml`);
-await writeFile(override, `services:\n  engine:\n    image: ${image}\n  web:\n    image: ${webImage}\n`);
+await writeFile(override, `services:\n  data-init:\n    image: ${image}\n  engine:\n    image: ${image}\n  web:\n    image: ${webImage}\n`);
 const url = `http://127.0.0.1:${webPort}`;
 const env = { ...process.env, S6_PORT: `127.0.0.1:${webPort}`, S6_ENGINE_PORT: String(enginePort), S6_DATA_PATH: data, S6_MUSIC_ACCEPTANCE_URL: url, S6_MUSIC_FIXTURE: fixture, S6_MUSIC_ENGINE_IMAGE: image, S6_WHISPER_MODEL: process.env.S6_WHISPER_MODEL || "small", S6_MUSIC_WHISPER_MODEL: process.env.S6_MUSIC_WHISPER_MODEL || "small" };
 const compose = ["compose", "-p", project, "-f", join(root, "compose.yaml"), "-f", override];

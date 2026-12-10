@@ -18,6 +18,7 @@ import { access as fsAccess, cp, mkdir, mkdtemp, rm, chmod, writeFile } from "no
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { mockOpenRouterService, mockOpenRouterUrl } from "./mock-openrouter.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const composeFile = join(root, "compose.yaml");
@@ -144,7 +145,7 @@ process.once("SIGTERM", () => stopOnSignal("SIGTERM"));
  * Start an isolated stack. `hooks` are extra engine environment entries; phase
  * 1 passes none so the production code path is what gets measured.
  */
-async function startStack({ label, port, enginePort, hooks = {} }) {
+async function startStack({ label, port, enginePort, hooks = {}, services = "" }) {
   // The dataset must be bind-mountable by the Docker daemon; the OS temp
   // directory is not a Docker Desktop shared path, so it lives under the
   // ignored test-artifacts directory and is removed on teardown. Create that
@@ -179,7 +180,7 @@ async function startStack({ label, port, enginePort, hooks = {} }) {
   const engineEnv = Object.entries(hooks).map(([key, value]) => `      ${key}: "${value}"\n`).join("");
   await writeFile(overrideFile,
     `services:\n  engine:\n    user: "${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}"\n`
-    + (engineEnv ? `    environment:\n${engineEnv}` : ""));
+    + (engineEnv ? `    environment:\n${engineEnv}` : "") + services);
 
   console.log(`\n=== ${label} stack "${project}" on ${url} ===`);
   console.log(`dataset: ${data}${engineEnv ? `\nengine hooks: ${Object.keys(hooks).join(", ")}` : "\nno test hooks (production code path)"}`);
@@ -203,7 +204,8 @@ try {
   // --- Phase 2: real provider failure -------------------------------------
   const failing = await startStack({
     label: "providerfail", port: 19082, enginePort: 19003,
-    hooks: { S6_TEST_MODE: "1", S6_TEST_OPENROUTER_FAILURE: "timeout" },
+    hooks: { S6_TEST_MODE: "1", S6_TEST_OPENROUTER_FAILURE: "timeout", S6_TEST_OPENROUTER_BASE_URL: mockOpenRouterUrl },
+    services: mockOpenRouterService,
   });
   await run("npm", ["run", "test:acceptance", "--", ...traceArgs,
     "tests/acceptance/content-authenticity.spec.ts",
