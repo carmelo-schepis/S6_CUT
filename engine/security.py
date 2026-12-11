@@ -63,6 +63,9 @@ def normalize_relative_posix_path(value: str) -> str:
     """Canonical POSIX relative path for signed download URLs (`.`/`..`/`//` only)."""
     if "\\" in value or value.startswith("/") or "://" in value:
         raise ValueError("Invalid relative path")
+    # NUL truncates paths on some platforms; C0 controls must never name a signed object.
+    if any(ord(character) < 32 or ord(character) == 127 for character in value):
+        raise ValueError("Invalid relative path")
     parts: list[str] = []
     for part in value.split("/"):
         if part in ("", "."):

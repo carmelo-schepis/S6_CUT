@@ -31,6 +31,13 @@ def test_normalize_relative_posix_path_rejects_escape() -> None:
         normalize_relative_posix_path("../secrets/media-signing.key")
 
 
+def test_normalize_relative_posix_path_rejects_nul_and_control_chars() -> None:
+    with pytest.raises(ValueError, match="Invalid relative path"):
+        normalize_relative_posix_path("jobs/a/clips/x.mp4\x00/../other.mp4")
+    with pytest.raises(ValueError, match="Invalid relative path"):
+        normalize_relative_posix_path("jobs/a/\x1f/b.mp4")
+
+
 def test_url_import_rejects_unsupported_protocol_and_host() -> None:
     with pytest.raises(ValueError, match="public HTTPS YouTube"):
         validate_youtube_url("http://youtube.com/watch?v=one")
