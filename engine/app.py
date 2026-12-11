@@ -594,6 +594,18 @@ async def create_clip_job(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         source_name, source_kind = "YouTube import", "youtube"
+    private["source_kind"] = source_kind
+    if isinstance(private.get("source_metadata"), dict):
+        try:
+            effective_target, cap_explanation = resolve_batch_target(count, batch_mode, float(private["source_metadata"]["duration"]))
+        except MediaError as exc:
+            if file and source.is_file():
+                source.unlink(missing_ok=True)
+            raise HTTPException(422, str(exc)) from exc
+        private["effective_target"] = effective_target
+        private["cap_explanation"] = cap_explanation
+    elif batch_mode == "high_volume":
+        cap_explanation = "Effective target will be confirmed after YouTube download and FFprobe validation."
     music_track_snapshot = None
     if source_profile == "music" and music_track_file:
         original_track = safe_filename(music_track_file.filename or "background.mp3", "background.mp3")
@@ -624,18 +636,6 @@ async def create_clip_job(
         music_track_snapshot = {"asset_id": asset.id, "title": asset.title, "source": "upload", "speed": music_track_speed}
     elif source_profile == "music" and private.get("music_track_url"):
         music_track_snapshot = {"title": "YouTube soundtrack", "source": "youtube", "speed": music_track_speed}
-    private["source_kind"] = source_kind
-    if isinstance(private.get("source_metadata"), dict):
-        try:
-            effective_target, cap_explanation = resolve_batch_target(count, batch_mode, float(private["source_metadata"]["duration"]))
-        except MediaError as exc:
-            if file and source.is_file():
-                source.unlink(missing_ok=True)
-            raise HTTPException(422, str(exc)) from exc
-        private["effective_target"] = effective_target
-        private["cap_explanation"] = cap_explanation
-    elif batch_mode == "high_volume":
-        cap_explanation = "Effective target will be confirmed after YouTube download and FFprobe validation."
     project = Project(id=project_id, name=_project_name(name, Path(source_name).stem), name_is_auto=not _project_name(name, ""), mode="clip", style=style, state="queued", source_name=source_name, source_kind=source_kind, requested_count=count, batch_mode=batch_mode, effective_target=effective_target, cap_explanation=cap_explanation, content_format=content_format, source_profile=source_profile, music_track=music_track_snapshot, music_audio_mode=music_audio_mode if source_profile == "music" else "song_only", music_song_gain=float(private.get("music_song_gain", 1.0)), music_original_audio_gain=float(private.get("music_original_audio_gain", 1.0)), latest_job_id=job_id, library_folder_id=library_folder_id)
     high_volume_smart_landscape = batch_mode == "high_volume" and content_format == "long" and mode == "smart"
     steps = manager._fast_steps() if uses_fast_pipeline(mode, content_format) and not high_volume_smart_landscape else manager._smart_steps(bool(private["use_openrouter"]), source_profile, include_hook_text=hook_text, preserve_voice=music_audio_mode == "replace_music_keep_voice", provider_name="Ollama" if execution_policy == "ollama" else "OpenRouter")

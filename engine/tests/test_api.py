@@ -519,7 +519,58 @@ def test_clip_api_rejects_non_finite_source_duration_before_queueing(monkeypatch
     assert response.status_code == 422, response.text
     assert "duration" in response.json()["detail"].casefold()
     assert "project" not in saved
+    assert "job" not in saved
     assert list(source_dir.rglob("source.*")) == []
+
+
+def test_clip_api_rejects_non_finite_source_duration_before_staging_music_track(monkeypatch, tmp_path: Path) -> None:
+    from engine import app as app_module
+
+    saved: dict[str, object] = {}
+    streamed: list[str] = []
+    monkeypatch.setattr(app_module, "settings", replace(app_module.settings, data_path=tmp_path))
+    monkeypatch.setattr(app_module, "validate_video_upload", lambda *args, **kwargs: {
+        "duration": float("nan"), "width": 320, "height": 180, "audio": True,
+    })
+    monkeypatch.setattr(app_module.db, "save_project", lambda project: saved.update(project=project))
+    monkeypatch.setattr(app_module.db, "save_job", lambda job, private=None: saved.update(job=job, private=private))
+
+    def fail_validate_audio(*_args, **_kwargs):
+        raise AssertionError("validate_audio_track must not run when batch duration is invalid")
+
+    def fail_register_file(*_args, **_kwargs):
+        raise AssertionError("rules.register_file must not run when batch duration is invalid")
+
+    async def enqueue(_: str) -> None:
+        raise AssertionError("enqueue must not run when batch duration is invalid")
+
+    async def stream_upload(upload, destination: Path, _max_bytes: int) -> tuple[int, str]:
+        streamed.append(destination.name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        payload = await upload.read()
+        destination.write_bytes(payload)
+        return len(payload), "c" * 64
+
+    monkeypatch.setattr(app_module, "_stream_upload", stream_upload)
+    monkeypatch.setattr(app_module, "validate_audio_track", fail_validate_audio)
+    monkeypatch.setattr(app_module.rules, "register_file", fail_register_file)
+    monkeypatch.setattr(app_module.manager, "enqueue", enqueue)
+
+    source_dir = tmp_path / "jobs"
+    response = client.post(
+        "/api/v1/jobs/clip",
+        files=[
+            ("file", ("clip.mp4", b"fixture", "video/mp4")),
+            ("music_track_file", ("song.mp3", b"mp3fixture", "audio/mpeg")),
+        ],
+        data={"source_profile": "music", "count": "2"},
+    )
+    assert response.status_code == 422, response.text
+    assert "duration" in response.json()["detail"].casefold()
+    assert streamed == ["source.mp4"]
+    assert "project" not in saved
+    assert "job" not in saved
+    assert [path for path in source_dir.rglob("*") if path.is_file()] == []
 
 
 def test_project_name_normalization_has_safe_fallbacks() -> None:
