@@ -343,6 +343,33 @@ def test_plan_fast_windows_rejects_non_finite_duration() -> None:
         assert plan_fast_windows(duration, 5, 10, 30, 0) == ([], "")
 
 
+def test_plan_fast_windows_accepts_whole_number_float_counts() -> None:
+    """Private JSON often deserializes clip counts as floats; they must not crash ``range``."""
+    expected, warning = plan_fast_windows(100.0, 4, 10, 30, 5)
+    actual, again_warning = plan_fast_windows(100.0, 4.0, 10, 30, 5)
+    assert actual == expected
+    assert again_warning == warning
+
+
+@pytest.mark.parametrize("invalid_count", [3.5, True, float("nan"), float("inf")])
+def test_plan_fast_windows_rejects_invalid_clip_counts(invalid_count) -> None:
+    assert plan_fast_windows(100.0, invalid_count, 10, 30, 0) == ([], "")
+
+
+def test_plan_high_volume_windows_accepts_whole_number_float_counts() -> None:
+    from engine.media import plan_high_volume_windows
+
+    expected, warning = plan_high_volume_windows(600.0, 4, 10, 30)
+    actual, again_warning = plan_high_volume_windows(600.0, 4.0, 10, 30)
+    assert actual == expected
+    assert again_warning == warning
+
+
+def test_plan_fast_windows_rejects_non_finite_guard_seconds() -> None:
+    for guard in (float("nan"), float("inf")):
+        assert plan_fast_windows(100.0, 4, 10, 30, guard) == ([], "")
+
+
 def test_plan_fast_windows_warning_shape() -> None:
     """Warning must be a string (falsy when empty) for parent integration."""
     _, warning = plan_fast_windows(100.0, 4, 10, 30, 5)
