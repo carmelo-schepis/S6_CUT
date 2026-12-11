@@ -395,36 +395,47 @@ class Database:
             """).fetchall()
         return [Project.model_validate_json(row["payload"]).model_copy(update={"library_folder_id": self.resolve_folder_id(row["library_folder_id"])}) for row in rows]
 
+    @staticmethod
+    def _normalize_metadata_spend(value: object) -> float:
+        """Normalize one spend counter, treating malformed values as a full budget."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return 0.05
+        try:
+            parsed = float(value)
+        except OverflowError:
+            return 0.05
+        if not math.isfinite(parsed) or parsed < 0:
+            return 0.05
+        return parsed
+
+    @staticmethod
+    def _normalize_metadata_calls(value: object) -> int:
+        """Normalize one request counter, treating malformed values as the limit."""
+        if type(value) is not int or value < 0:
+            return 5
+        return value
+
+    @staticmethod
+    def _merge_metadata_spend(old_value: object, new_value: object) -> float:
+        """Keep the higher spend counter after independently failing closed."""
+        return max(Database._normalize_metadata_spend(old_value), Database._normalize_metadata_spend(new_value))
+
     # Merge durable metadata that another writer (Library/Workspace edit, bulk
     # retitle, per-clip generation) committed after this writer loaded its job.
     # Used by save_job and publish_clip_output so a worker's stale in-memory job
     # never reverts a title edit or resets the metadata budget counters.
     @staticmethod
-    def _merge_metadata_spend(old_value: object, new_value: object) -> float:
-        """Keep the higher finite spend counter; corrupt values behave like a full budget."""
-        try:
-            candidates = [float(value or 0) for value in (old_value, new_value)]
-        except (TypeError, ValueError):
-            return 0.05
-        finite = [value for value in candidates if math.isfinite(value) and value >= 0]
-        if not finite:
-            return 0.05
-        return max(finite)
-
-    @staticmethod
     def _merge_saved_metadata(existing: sqlite3.Row, job: Job, private: dict[str, Any] | None, skip_clip_id: str | None = None) -> None:
         if private is not None:
             saved_private = json.loads(existing["private_payload"])
             for key in ("youtube_metadata_generation_calls", "youtube_metadata_spend_estimate_usd"):
-                try:
-                    old_value = saved_private.get(key, 0) or 0
-                    new_value = private.get(key, 0) or 0
-                    if key.endswith("_calls"):
-                        private[key] = max(int(old_value), int(new_value))
-                    else:
-                        private[key] = Database._merge_metadata_spend(old_value, new_value)
-                except (TypeError, ValueError):
-                    private[key] = saved_private.get(key, private.get(key, 0))
+                default = 0 if key.endswith("_calls") else 0.0
+                old_value = saved_private.get(key, default)
+                new_value = private.get(key, default)
+                if key.endswith("_calls"):
+                    private[key] = max(Database._normalize_metadata_calls(old_value), Database._normalize_metadata_calls(new_value))
+                else:
+                    private[key] = Database._merge_metadata_spend(old_value, new_value)
             for key in ("youtube_metadata_cache",):
                 saved_values = saved_private.get(key)
                 new_values = private.get(key)
@@ -594,14 +605,11 @@ class Database:
                 started_at = prior.get("started_at")
                 if not isinstance(started_at, (int, float)) or time.time() - started_at < 120:
                     raise MetadataGenerationClaimError("in_flight", "Metadata generation is already in flight")
-            calls = private.get("youtube_metadata_generation_calls", 0)
-            if type(calls) is not int or calls < 0 or calls >= 5:
+            calls = self._normalize_metadata_calls(private.get("youtube_metadata_generation_calls", 0))
+            if calls >= 5:
                 raise MetadataGenerationClaimError("limit", "The five-request per-job metadata limit was reached")
-            try:
-                spent = float(private.get("youtube_metadata_spend_estimate_usd", 0) or 0)
-            except (TypeError, ValueError):
-                spent = 0.05
-            if not math.isfinite(spent) or spent < 0 or spent + reserve_usd > 0.05:
+            spent = self._normalize_metadata_spend(private.get("youtube_metadata_spend_estimate_usd", 0.0))
+            if spent >= 0.05 or spent + reserve_usd > 0.05:
                 raise MetadataGenerationClaimError("budget", "The conservative $0.05 metadata budget is exhausted")
             private["youtube_metadata_generation_calls"] = calls + 1
             private["youtube_metadata_spend_estimate_usd"] = spent + reserve_usd

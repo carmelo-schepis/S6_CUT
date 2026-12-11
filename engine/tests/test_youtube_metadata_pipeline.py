@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
 
@@ -8,8 +9,7 @@ import pytest
 
 from engine.app import settings as app_settings
 from engine.config import Settings
-from engine.database import Database
-import math
+from engine.database import Database, MetadataGenerationClaimError
 from engine.jobs import JobManager
 from engine.library import LibraryRules
 from engine.models import Clip, Job, OpenRouterModel, Project
@@ -132,8 +132,7 @@ def test_auto_generation_batches_stable_ids_persists_and_reuses_successes(monkey
 
 def test_auto_generation_skips_when_spend_estimate_is_non_finite(monkeypatch, tmp_path):
     db, manager, job, private = _runtime(tmp_path)
-    # Persisting NaN through json.dumps turns into 0.0; the worker bug is a
-    # non-finite in-memory counter after a merge or corrupt reload.
+    # Non-finite in-memory spend counters must fail closed as exhausted budget.
     private["youtube_metadata_spend_estimate_usd"] = float("nan")
     called = False
 
@@ -188,8 +187,77 @@ def _resolved(value):
     return result()
 
 
-def test_merge_metadata_spend_ignores_non_finite_counters():
-    assert Database._merge_metadata_spend(float("nan"), 0.02) == pytest.approx(0.02)
-    assert Database._merge_metadata_spend(0.03, float("nan")) == pytest.approx(0.03)
-    assert Database._merge_metadata_spend(float("nan"), float("inf")) == pytest.approx(0.05)
-    assert math.isfinite(Database._merge_metadata_spend(float("nan"), float("nan")))
+@pytest.mark.parametrize("old_value,new_value,expected", [
+    (float("nan"), 0.02, 0.05),
+    (0.03, float("nan"), 0.05),
+    (float("inf"), 0.0, 0.05),
+    (float("-inf"), 0.0, 0.05),
+    (-1.0, 0.0, 0.05),
+    ("", 0.0, 0.05),
+    ("0.0", 0.0, 0.05),
+    (None, 0.0, 0.05),
+    (True, 0.0, 0.05),
+    (10**400, 0.0, 0.05),
+    ("bad", 0.08, 0.08),
+    (0.01, 0.02, 0.02),
+    (0, 0.0, 0.0),
+])
+def test_merge_metadata_spend_fails_closed_per_candidate(old_value, new_value, expected):
+    assert Database._merge_metadata_spend(old_value, new_value) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("raw_spend", ["NaN", "Infinity", "-1.0", "null", '""', '"0.0"', '"bad"'])
+def test_corrupt_sqlite_spend_survives_stale_save_and_blocks_generation(monkeypatch, tmp_path, raw_spend):
+    db, manager, job, private = _runtime(tmp_path)
+    with db._connect() as conn:
+        conn.execute("UPDATE jobs SET private_payload=? WHERE id=?", ('{"youtube_metadata_spend_estimate_usd":' + raw_spend + '}', job.id))
+    db.save_job(job, {"stale_writer": True})
+    persisted = db.get_job_private(job.id)
+    assert persisted["youtube_metadata_spend_estimate_usd"] == pytest.approx(0.05)
+    with pytest.raises(MetadataGenerationClaimError) as error:
+        db.claim_youtube_metadata_generation(job.id, job.clips[0].id, 0, "model", 0.001)
+    assert error.value.category == "budget"
+    with pytest.raises(MetadataGenerationClaimError) as zero_reserve_error:
+        db.claim_youtube_metadata_generation(job.id, job.clips[0].id, 0, "model", 0.0)
+    assert zero_reserve_error.value.category == "budget"
+
+    provider_calls = 0
+    async def count_models(*_args, **_kwargs):
+        nonlocal provider_calls
+        provider_calls += 1
+        return []
+    monkeypatch.setattr(manager.profiles, "openrouter_models", count_models)
+    stale_private = {"source_title": "Src", "transcription_language": "en", "transcript": {"language": "en"}, "youtube_metadata": {"enabled": True}}
+    words = [{"text": "A transcript sentence describing this specific clip content.", "start": clip.start + 1, "end": clip.start + 4} for clip in job.clips]
+    manager._generate_youtube_metadata(job, stale_private, words)
+    assert provider_calls == 0
+    assert stale_private["youtube_metadata_spend_estimate_usd"] == pytest.approx(0.05)
+    assert all(clip.youtube_metadata_status == "fallback" for clip in job.clips)
+
+
+@pytest.mark.parametrize("raw_calls", ['"invalid"', '"2"', "2.0", "1.5", "Infinity", "-1", "true", "null"])
+def test_corrupt_generation_call_counters_fail_closed_and_skip_provider(monkeypatch, tmp_path, raw_calls):
+    db, manager, job, private = _runtime(tmp_path)
+    with db._connect() as conn:
+        conn.execute("UPDATE jobs SET private_payload=? WHERE id=?", ('{"youtube_metadata_generation_calls":' + raw_calls + '}', job.id))
+    with pytest.raises(MetadataGenerationClaimError) as direct_claim_error:
+        db.claim_youtube_metadata_generation(job.id, job.clips[0].id, 0, "model", 0.001)
+    assert direct_claim_error.value.category == "limit"
+
+    db.save_job(job, {"stale_writer": True})
+    assert db.get_job_private(job.id)["youtube_metadata_generation_calls"] == 5
+    with pytest.raises(MetadataGenerationClaimError) as post_save_error:
+        db.claim_youtube_metadata_generation(job.id, job.clips[0].id, 0, "model", 0.001)
+    assert post_save_error.value.category == "limit"
+
+    provider_calls = 0
+    async def count_models(*_args, **_kwargs):
+        nonlocal provider_calls
+        provider_calls += 1
+        return []
+    monkeypatch.setattr(manager.profiles, "openrouter_models", count_models)
+    stale_private = {"source_title": "Src", "transcription_language": "en", "transcript": {"language": "en"}, "youtube_metadata": {"enabled": True}}
+    words = [{"text": "A transcript sentence describing this specific clip content.", "start": clip.start + 1, "end": clip.start + 4} for clip in job.clips]
+    manager._generate_youtube_metadata(job, stale_private, words)
+    assert provider_calls == 0
+    assert stale_private["youtube_metadata_generation_calls"] == 5
