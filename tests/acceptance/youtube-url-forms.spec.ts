@@ -7,22 +7,26 @@
  * the same video and are really imported by the application, rather than merely
  * being accepted by the field.
  *
- * Each project is observed only as far as source acquisition: the import is
- * what these forms change. Nothing here bypasses authentication, age or
- * geographic restrictions, rate limits, bot protection, or signatures, and no
- * cookies, signed CDN URLs, or request headers are recorded.
+ * Each project is checked for source acquisition (the import is what these forms
+ * change), then left to finish: the app keeps the Workspace on the job that is
+ * still running when a new project is queued, so the next test needs this one done.
+ * Nothing here bypasses authentication, age or geographic restrictions, rate
+ * limits, bot protection, or signatures, and no cookies, signed CDN URLs, or
+ * request headers are recorded.
  */
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClipProject, gateway, writeManifest as writeManifestTo } from "./support/workspace";
+import { createClipProject, gateway, waitForProjectReady, writeManifest as writeManifestTo } from "./support/workspace";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const artifacts = path.join(root, "test-artifacts/youtube-import");
 
 const url = process.env.S6_YOUTUBE_URL;
 test.skip(!url, "requires S6_YOUTUBE_URL with an authorised public YouTube URL");
+test.skip(({ userAgent }) => /iPad|iPhone/.test(userAgent ?? ""),
+  "the Apple mobile shell cannot create projects");
 const match = /[?&]v=([\w-]{11})|youtu\.be\/([\w-]{11})/.exec(url);
 const videoId = match?.[1] || match?.[2] || "";
 
@@ -76,7 +80,7 @@ test.describe("accepted YouTube URL forms import the same video", () => {
 
   for (const variant of cases) {
     test(`imports from a ${variant.label}`, async ({ page }) => {
-      test.setTimeout(IMPORT_DEADLINE_MS + 5 * 60_000);
+      test.setTimeout(2 * IMPORT_DEADLINE_MS + 5 * 60_000);
       await fs.mkdir(path.join(artifacts, "url-forms"), { recursive: true });
       const projectName = `YouTube ${variant.label} ${Date.now()}`;
       const startedAt = Date.now();
@@ -111,6 +115,8 @@ test.describe("accepted YouTube URL forms import the same video", () => {
         fullPage: true,
       });
       await writeManifestTo(artifacts, "url-forms", { videoId, imports: recorded });
+      // Let this job finish: the Workspace stays on a running job when the next project is queued.
+      await waitForProjectReady(page, new Set(), IMPORT_DEADLINE_MS);
     });
   }
 });

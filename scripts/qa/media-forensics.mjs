@@ -391,7 +391,9 @@ export async function captionTextCoverage(file, { top, height, samples = 24 }) {
   await rm(scratch, { force: true });
   const frameBytes = width * height;
   let maxCoverage = 0;
+  let frames = 0;
   for (let offset = 0; offset + frameBytes <= buffer.length; offset += frameBytes) {
+    frames += 1;
     let text = 0;
     for (let index = offset; index < offset + frameBytes; index += 1) {
       if (buffer[index] < 220) continue;
@@ -400,7 +402,9 @@ export async function captionTextCoverage(file, { top, height, samples = 24 }) {
     }
     maxCoverage = Math.max(maxCoverage, text / frameBytes);
   }
-  return { maxCoverage };
+  // No decoded frames would otherwise read as "no caption ink" and pass.
+  if (frames === 0) throw new Error(`caption text extraction produced no frames for ${basename(file)}`);
+  return { maxCoverage, frames };
 }
 
 /** Decoded-sample audio analysis over the whole track plus three windows. */

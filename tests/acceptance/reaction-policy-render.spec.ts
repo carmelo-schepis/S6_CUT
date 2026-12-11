@@ -248,7 +248,8 @@ test("reaction_policy ironic_v1 renders a phrase-timed reaction into the downloa
       { label: "long-smart", mode: "Smart" as const, style: "Funny", captions: true, sourceProfile: "speech", format: "long" as const },
       { label: "hype-style", mode: "Smart" as const, style: "Hype", captions: true, sourceProfile: "speech", format: "short" as const },
       { label: "high-volume-auto-serious", mode: "Auto" as const, style: "Serious", captions: false, sourceProfile: "speech", format: "short" as const, batch: "high-volume" as const },
-      { label: "music-profile", mode: "Smart" as const, captions: false, sourceProfile: "music", format: "short" as const },
+      // Music labels the stored "funny" style "Energy" (web/src/editorial-styles.ts).
+      { label: "music-profile", mode: "Smart" as const, style: "Energy", styleId: "funny", captions: false, sourceProfile: "music", format: "short" as const },
       { label: "subtitles-disabled", mode: "Smart" as const, style: "Funny", captions: false, sourceProfile: "speech", format: "short" as const },
       { label: "fast-no-timed-speech", mode: "Fast" as const, captions: false, sourceProfile: "speech", format: "short" as const },
     ];
@@ -287,7 +288,7 @@ test("reaction_policy ironic_v1 renders a phrase-timed reaction into the downloa
       const snapshotDetail = await snapshotDetailResponse.json() as { sourceProfile: string; burnSubtitles: boolean; processingMode: string; contentFormat: string; style: string; clips: { start: number; end: number; downloadUrl: string }[] };
       expect(snapshotDetail.clips).toHaveLength(1);
       expect(snapshotDetail.contentFormat).toBe(scenario.format);
-      if (scenario.style) expect(snapshotDetail.style).toBe(scenario.style.toLowerCase());
+      if (scenario.style) expect(snapshotDetail.style).toBe(scenario.styleId ?? scenario.style.toLowerCase());
       expect(snapshotDetail.sourceProfile).toBe(scenario.sourceProfile);
       if (scenario.sourceProfile !== "music") expect(snapshotDetail.burnSubtitles).toBe(scenario.captions);
       expect(
