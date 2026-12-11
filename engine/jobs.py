@@ -2256,18 +2256,9 @@ class JobManager:
 
         # Retried renders/restarts reuse successful results already stored in the
         # job payload; completed clips are not sent again.
-        try:
-            private["youtube_metadata_generation_calls"] = max(0, int(private.get("youtube_metadata_generation_calls", 0) or 0))
-        except (TypeError, ValueError):
-            private["youtube_metadata_generation_calls"] = 5
-        try:
-            spent = float(private.get("youtube_metadata_spend_estimate_usd", 0) or 0)
-        except (TypeError, ValueError):
-            spent = 0.05
-        # max(0.0, nan) stays nan, which makes the per-batch budget check fail open.
-        if not math.isfinite(spent) or spent < 0:
-            spent = 0.05
-        private["youtube_metadata_spend_estimate_usd"] = spent
+        # Fail closed on corrupt call/spend counters before saving or calling providers.
+        private["youtube_metadata_generation_calls"] = self.db._normalize_metadata_calls(private.get("youtube_metadata_generation_calls", 0))
+        private["youtube_metadata_spend_estimate_usd"] = self.db._normalize_metadata_spend(private.get("youtube_metadata_spend_estimate_usd", 0.0))
         self._save(job, private)
         if not pending:
             return
@@ -2279,6 +2270,12 @@ class JobManager:
                 clip.youtube_metadata_reason = "Transcript based local metadata"
                 state[clip.id] = {"status": clip.youtube_metadata_status, "cache_key": cache_key, "provider": "local", "updated_at": time.time()}
             self._save(job, private)
+            return
+        if private["youtube_metadata_generation_calls"] >= 5:
+            self._metadata_generation_fallback(job, private, pending, "The five-request per-job metadata limit was reached.")
+            return
+        if private["youtube_metadata_spend_estimate_usd"] >= 0.05:
+            self._metadata_generation_fallback(job, private, pending, "The conservative $0.05 estimated metadata budget for this job is exhausted.")
             return
 
         try:
