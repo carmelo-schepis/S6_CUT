@@ -125,17 +125,32 @@ def candidate_quality(words: list[dict[str, Any]], minimum_speech_density: float
     return True, "Low transcript confidence; review recommended" if review else "", review
 
 
+def _positive_selection_count(count: object) -> int | None:
+    """Return a positive integer clip target or ``None`` for corrupt planner input."""
+    if isinstance(count, bool) or not isinstance(count, (int, float)):
+        return None
+    try:
+        number = float(count)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number < 1 or number != int(number):
+        return None
+    return int(number)
+
+
 def select_candidates(
     words: list[dict[str, Any]], style: Style, count: int, minimum: float, maximum: float, *,
     strict_bounds: bool = False, reserved_windows: tuple[tuple[float, float], ...] = (),
 ) -> list[Candidate]:
+    requested = _positive_selection_count(count)
     if (
-        count <= 0
+        requested is None
         or not all(math.isfinite(value) for value in (minimum, maximum))
         or minimum <= 0
         or maximum < minimum
     ):
         return []
+    count = requested
     # Filter malformed timings for every planning path. Callers keep the raw
     # transcript object; only the local word list used for scoring is sanitized.
     words = _timed_words(words)
@@ -357,8 +372,10 @@ def _better_interval_selection(
 
 
 def _select_non_overlapping_candidates(candidates: list[Candidate], count: int) -> list[Candidate]:
-    if count <= 0 or not candidates:
+    requested = _positive_selection_count(count)
+    if requested is None or not candidates:
         return []
+    count = requested
     ordered = sorted(candidates, key=lambda item: (item.end, item.start, -item.score.total))
     ends = [item.end for item in ordered]
     # Track running score totals so interval DP avoids re-summing selections on
@@ -408,14 +425,16 @@ def _music_content_duration(words: list[dict[str, Any]]):
 
 def select_music_candidates(words: list[dict[str, Any]], style: Style, count: int, minimum: float, maximum: float) -> list[Candidate]:
     """Select distinct lyric windows meeting bounded vocal coverage and output bounds."""
+    requested = _positive_selection_count(count)
     if (
-        count <= 0
+        requested is None
         or not all(math.isfinite(value) for value in (minimum, maximum))
         or minimum <= 0
         or maximum < minimum
         or maximum < 1.0
     ):
         return []
+    count = requested
     lines = _music_units(group_music_lyric_lines(words), maximum)
     if not lines:
         return []
