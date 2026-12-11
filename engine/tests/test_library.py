@@ -32,6 +32,37 @@ def test_asset_page_search_matches_literal_text(tmp_path, query):
     assert has_more is False
 
 
+@pytest.mark.parametrize(
+    ("query", "trigger"),
+    [
+        ("Start party tonight", "party"),
+        ("scatter plot diagram", "plot"),
+        ("smart battery pack", "battery"),
+    ],
+)
+def test_negative_triggers_match_whole_words_not_substrings(tmp_path, query: str, trigger: str) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("safe", "Safe visual", "required", [trigger]))
+    db.save_asset(
+        asset("blocked", "Blocked visual", "prefer", [trigger], negative=["art"]),
+    )
+    result = LibraryRules(db, tmp_path / "library").explain(query)
+    assert result.selected and result.selected.id == "safe"
+    assert not any(item["assetId"] == "blocked" and "Negative" in item["reason"] for item in result.rejected)
+
+
+def test_negative_multi_word_phrases_still_match_as_substrings(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("poster", "Launch poster", "prefer", ["launch"]))
+    db.save_asset(asset("blocked", "Blocked", "prefer", ["launch"], negative=["launch event"]))
+    rules = LibraryRules(db, tmp_path / "library")
+    blocked = rules.explain("our launch event sold out")
+    assert blocked.selected is None or blocked.selected.id != "blocked"
+    assert any(item["assetId"] == "blocked" and "Negative" in item["reason"] for item in blocked.rejected)
+    still_eligible = rules.explain("launching soon")
+    assert still_eligible.selected and still_eligible.selected.id == "blocked"
+
+
 def test_required_prefer_never_and_negative_rules_are_explainable(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     db.save_asset(asset("a", "Beatles poster", "prefer", ["The Beatles"]))
