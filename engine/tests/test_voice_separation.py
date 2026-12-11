@@ -179,6 +179,19 @@ def test_corrupt_or_wrong_sample_count_outputs_are_rejected(tmp_path):
         separation._validate_output(valid, 5, 2, shutil.which("ffprobe"))
 
 
+@pytest.mark.parametrize("duration", [float("nan"), float("inf"), -2.0, 0.0])
+def test_validate_voice_stem_rejects_non_finite_or_non_positive_duration(tmp_path, duration):
+    stem = tmp_path / "cached-stem.wav"
+    seconds = 1.0
+    with wave.open(str(stem), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(separation.MODEL_SAMPLE_RATE)
+        wav.writeframes(np.zeros(round(seconds * separation.MODEL_SAMPLE_RATE), dtype="<i2").tobytes())
+
+    assert not separation.validate_voice_stem(stem, duration, _settings(tmp_path))
+
+
 def test_settings_identity_changes_when_inference_settings_change():
     assert separation._settings_identity(chunk_seconds=separation.CHUNK_SECONDS + 1) != separation.SEPARATION_SETTINGS_ID
     assert separation._settings_identity(context_seconds=separation.CONTEXT_SECONDS + 1) != separation.SEPARATION_SETTINGS_ID
