@@ -199,6 +199,16 @@ test.describe("vertical creation progress", () => {
 
       await page.setViewportSize({ width: 1920, height: 1080 });
       await settled(assertVerticalLayout);
+      // settled() retries until the flashing offline banner is gone, so also measure the
+      // banner and the progress box in one frame: a banner overlapping the box must fail.
+      const together = await page.waitForFunction(() => {
+        const banner = document.querySelector(".workspace-offline");
+        const box = document.querySelector("[data-testid=\"short-creation-progress\"]");
+        if (!banner || !box) return null;
+        return { bannerBottom: banner.getBoundingClientRect().bottom, progressTop: box.getBoundingClientRect().top };
+      }, undefined, { timeout: 30_000 });
+      const { bannerBottom, progressTop: boxTop } = (await together.jsonValue())!;
+      expect(bannerBottom).toBeLessThanOrEqual(boxTop + 1);
       await settled(assertDenseLayout);
       await page.screenshot({ path: "test-artifacts/progress-dense-desktop.png", fullPage: true });
       const activeMeta = progress.locator("[aria-current=\"step\"] .checklist-step-meta");

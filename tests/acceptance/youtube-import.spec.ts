@@ -24,6 +24,8 @@ const writeManifest = (name: string, payload: unknown) => writeManifestTo(artifa
 
 const url = process.env.S6_YOUTUBE_URL;
 test.skip(!url, "requires S6_YOUTUBE_URL with an authorised public YouTube URL");
+test.skip(({ userAgent }) => /iPad|iPhone/.test(userAgent ?? ""),
+  "the Apple mobile shell cannot create projects");
 const videoId = /[?&]v=([\w-]{11})|youtu\.be\/([\w-]{11})/.exec(url);
 const expectedId = videoId?.[1] || videoId?.[2] || "";
 
@@ -274,45 +276,24 @@ test.describe("S6_cut imports an authorised YouTube URL", () => {
   });
 
   /**
-   * Burned-in captions from the imported YouTube audio.
-   *
-   * Fast mode transcribes only the windows it selects rather than the whole
-   * source, so caption rendering can be proven on a long import without the
-   * memory cost of transcribing the entire video.
+   * Fast mode never transcribes, so the app forces burned-in captions off and
+   * disables the checkbox (and sends burnSubtitles: false). Smart still offers them.
    */
-  test("Fast mode burns in captions from the imported YouTube audio", async ({ page }) => {
-    test.setTimeout(IMPORT_DEADLINE_MS + 20 * 60_000);
-    const outputDir = path.join(artifacts, "fast-captions");
-    await fs.mkdir(outputDir, { recursive: true });
-    const projectName = `YouTube captions ${Date.now()}`;
-    const observed = new Set<string>();
-    const downloadSamples: Record<string, unknown>[] = [];
-
+  test("Fast mode keeps burned-in captions switched off", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("Local engine ready")).toBeVisible({ timeout: 90_000 });
+    await openProjects(page);
+    await page.getByRole("tab", { name: "YouTube" }).click();
+    const subtitles = page.locator(".subtitle-toggle").filter({ hasText: "Burn in subtitles" }).locator('input[type="checkbox"]');
 
-    await createClipProject(page, {
-      name: projectName, count: 1, mode: "Fast", aspect: "9:16",
-      min: 20, max: 30, captions: true, source: { kind: "url", url: url! },
-    });
-    const importResult = await observeImport(page, projectName, downloadSamples);
-    expect(importResult.complete, "YouTube import completed").toBeTruthy();
+    await page.getByRole("button", { name: "Smart", exact: true }).click();
+    await expect(subtitles).toBeEnabled();
+    await expect(subtitles).toBeChecked();
 
-    await waitForProjectReady(page, observed, IMPORT_DEADLINE_MS);
-    await expect(page.locator(".failure-strip")).toHaveCount(0);
-    // Windowed transcription happens inside rendering, so the whole-source
-    // transcription step must still be absent.
-    expect([...observed].some((entry) => entry.startsWith("Speech transcribed:")),
-      "fast mode does not transcribe the whole source").toBeFalsy();
-
-    const clips = await collectClips(page, projectName, outputDir);
-    expect(clips.length).toBeGreaterThanOrEqual(1);
-    await page.screenshot({ path: path.join(outputDir, "completed-project.png"), fullPage: true });
-
-    await writeManifest("fast-captions", {
-      mode: "fast-captions", projectName, videoId: expectedId, requestedCount: 1,
-      actualCount: clips.length, observedStages: [...observed].sort(), clips,
-    });
+    await page.getByRole("button", { name: "Fast", exact: true }).click();
+    await expect(subtitles).toBeDisabled();
+    await expect(subtitles).not.toBeChecked();
+    await expect(page.getByText("Off in Fast mode", { exact: true })).toBeVisible();
   });
 
   /**

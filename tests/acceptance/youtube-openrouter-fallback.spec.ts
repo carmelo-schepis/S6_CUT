@@ -30,6 +30,8 @@ const artifacts = path.resolve(root, process.env.S6_YOUTUBE_ROOT || "test-artifa
 const url = process.env.S6_YOUTUBE_URL;
 const profileKey = process.env.S6_E2E_PROFILE_KEY;
 test.skip(!url || !profileKey, "requires S6_YOUTUBE_URL and S6_E2E_PROFILE_KEY for the authorised provider-fallback test");
+test.skip(({ userAgent }) => /iPad|iPhone/.test(userAgent ?? ""),
+  "the Apple mobile shell cannot create projects");
 const match = /[?&]v=([\w-]{11})|youtu\.be\/([\w-]{11})/.exec(url);
 const videoId = match?.[1] || match?.[2] || "";
 
