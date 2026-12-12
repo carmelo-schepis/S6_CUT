@@ -726,10 +726,12 @@ class JobManager:
         self.active_workers = 0
         self._active_lock = threading.Lock()
         self._queued_ids: set[str] = set()
+        self._running_ids: set[str] = set()
         self._pending_order: deque[str] = deque()
         self._queue_lock = threading.Lock()
         self._deleting_projects: set[str] = set()
         self._deletion_lock = threading.RLock()
+        self._state_lock = threading.RLock()
 
     async def start(self) -> None:
         if self.workers:
@@ -836,6 +838,7 @@ class JobManager:
             job_id = await self.queue.get()
             with self._queue_lock:
                 self._queued_ids.discard(job_id)
+                self._running_ids.add(job_id)
                 try:
                     self._pending_order.remove(job_id)
                 except ValueError:
@@ -843,6 +846,8 @@ class JobManager:
             try:
                 await asyncio.to_thread(self._process, job_id)
             finally:
+                with self._queue_lock:
+                    self._running_ids.discard(job_id)
                 self.queue.task_done()
 
     def _terminalize_retired_script(self, job: Job) -> None:
@@ -866,35 +871,43 @@ class JobManager:
             return project_id in self._deleting_projects
 
     # DO-NOT-CHANGE: always syncs linked Project.state and writes jobs/<id>/state.json
-    def _save(self, job: Job, private: dict[str, Any] | None = None) -> None:
-        if self._project_is_deleting(job.project_id):
+    def _save(self, job: Job, private: dict[str, Any] | None = None, *, _check_deleting: bool = True) -> None:
+        if _check_deleting and self._project_is_deleting(job.project_id):
             return
-        current = self.db.get_job(job.id)
-        # A project deletion waits on the job lock before removing records. A
-        # stale worker can still hold an in-memory Job afterwards; never let its
-        # final checkpoint recreate the deleted row through the database upsert.
-        if not current:
-            return
-        if current.state == "cancelled_kept" and job.state != "cancelled_kept" and not (private or {}).get("retry_import"):
-            job.state = "cancelled_kept"
-            job.stage = current.stage
-            job.stage_label = current.stage_label
-            job.error = current.error
-            job.steps = current.steps
-            # Stop & keep can land between a download callback and this save.
-            job.download_progress = current.download_progress
-        job.updated_at = now_iso()
-        self.db.save_job(job, private)
-        project = self.db.get_project(job.project_id)
-        if project and (project.latest_job_id is None or project.latest_job_id == job.id):
-            project.state = job.state
-            project.updated_at = job.updated_at
-            self.db.save_project(project)
-        directory = self.settings.data_path / "jobs" / job.id
-        directory.mkdir(parents=True, exist_ok=True)
-        temp = directory / "state.json.tmp"
-        temp.write_text(job.model_dump_json(by_alias=True, indent=2), encoding="utf-8")
-        os.replace(temp, directory / "state.json")
+        with self._state_lock:
+            current = self.db.get_job(job.id)
+            # A project deletion waits on the job lock before removing records. A
+            # stale worker can still hold an in-memory Job afterwards; never let its
+            # final checkpoint recreate the deleted row through the database upsert.
+            if not current:
+                return
+            persisted = job
+            if current.state == "cancelled_kept" and job.state != "cancelled_kept" and not (private or {}).get("retry_import"):
+                job.state = "cancelled_kept"
+                job.stage = current.stage
+                job.stage_label = current.stage_label
+                job.error = current.error
+                job.steps = current.steps
+                # Stop & keep can land between a download callback and this save.
+                job.download_progress = current.download_progress
+            elif current.state == "paused" and job.state == "active":
+                # Keep the worker's in-memory job active so a later checkpoint after
+                # Resume cannot re-persist a stale "paused" state over "queued".
+                persisted = job.model_copy(update={"state": "paused", "stage_label": current.stage_label})
+            persisted.updated_at = now_iso()
+            if persisted is not job:
+                job.updated_at = persisted.updated_at
+            self.db.save_job(persisted, private)
+            project = self.db.get_project(persisted.project_id)
+            if project and (project.latest_job_id is None or project.latest_job_id == persisted.id):
+                project.state = persisted.state
+                project.updated_at = persisted.updated_at
+                self.db.save_project(project)
+            directory = self.settings.data_path / "jobs" / persisted.id
+            directory.mkdir(parents=True, exist_ok=True)
+            temp = directory / "state.json.tmp"
+            temp.write_text(persisted.model_dump_json(by_alias=True, indent=2), encoding="utf-8")
+            os.replace(temp, directory / "state.json")
 
     def _stage(self, job: Job, stage: str, label: str, progress: float, *, current: int = 0, total: int = 0, private: dict[str, Any] | None = None) -> None:
         job.state = "active"
@@ -1456,52 +1469,63 @@ class JobManager:
         return self.db.publish_clip_output(job, clip, asset, relative, output.stat().st_size, private=private)
 
     def _download_progress(self, job: Job, private: dict[str, Any], update: dict[str, Any]) -> None:
-        current = self.db.get_job(job.id)
-        if not current:
-            return
         if self._project_is_deleting(job.project_id):
             return
-        # A downloader may emit one more progress line after Stop & keep; ignore
-        # it so the UI keeps the stopped_partial row instead of a live download.
-        if current.state == "cancelled_kept" and not (private or {}).get("retry_import"):
-            return
-        previous = job.download_progress
-        phase = str(update.get("phase") or "downloading")
-        downloaded = _coerce_progress_byte_count(update.get("downloaded_bytes"))
-        if downloaded is None:
-            downloaded = previous.downloaded_bytes if previous else 0
-        elif phase == "connecting" and downloaded == 0 and previous:
-            downloaded = previous.downloaded_bytes
-        if update.get("total_bytes") is not None:
-            coerced_total = _coerce_progress_byte_count(update.get("total_bytes"))
-            total = coerced_total if coerced_total is not None else (previous.total_bytes if previous else None)
-        else:
-            total = previous.total_bytes if previous else None
-        if update.get("percent") is not None:
-            percent = _coerce_progress_percent(_coerce_progress_rate(update.get("percent")))
-        elif total:
-            percent = _coerce_progress_percent((downloaded / total) * 100)
-        else:
-            percent = None
-        from .models import DownloadProgress
-        progress = DownloadProgress(
-            downloaded_bytes=downloaded, total_bytes=total, percent=percent,
-            phase=phase if phase in {"queued", "connecting", "downloading", "stalled", "retrying", "stopped_partial", "failed", "complete"} else "downloading",
-            last_progress_at=now_iso() if phase != "stalled" else (previous.last_progress_at if previous else now_iso()),
-            speed_bytes_per_second=_coerce_progress_rate(update.get("speed_bytes_per_second")),
-            eta_seconds=_coerce_progress_rate(update.get("eta_seconds")),
-            message=str(update.get("message"))[:500] if update.get("message") else None,
-            resumable=True,
-        )
-        job.download_progress = progress
-        music_download = bool(update.get("music_track"))
-        if phase == "stalled":
-            job.state, job.stage, job.stage_label = "stalled", "music_track" if music_download else "source", "Background song download stalled" if music_download else "YouTube download stalled"
-        elif phase not in {"complete", "failed"}:
-            job.state, job.stage, job.stage_label = "active", "music_track" if music_download else "source", "Downloading background song" if music_download else "Downloading YouTube source"
-            if percent is not None:
-                job.progress = min(20 if music_download else 15, 5 + percent * (0.15 if music_download else 0.1))
-        self._save(job, private)
+        with self._state_lock:
+            current = self.db.get_job(job.id)
+            if not current:
+                return
+            # A downloader may emit one more progress line after Stop & keep; ignore
+            # it so the UI keeps the stopped_partial row instead of a live download.
+            if current.state == "cancelled_kept" and not (private or {}).get("retry_import"):
+                return
+            phase = str(update.get("phase") or "downloading")
+            # A live downloader update must not undo a Pause made while it was running.
+            if current.state == "paused" and phase not in {"stalled", "failed", "complete"}:
+                return
+            previous = job.download_progress
+            downloaded = _coerce_progress_byte_count(update.get("downloaded_bytes"))
+            if downloaded is None:
+                downloaded = previous.downloaded_bytes if previous else 0
+            elif phase == "connecting" and downloaded == 0 and previous:
+                downloaded = previous.downloaded_bytes
+            if "total_bytes" in update:
+                if update["total_bytes"] is None and phase == "downloading":
+                    total = None
+                elif update["total_bytes"] is not None:
+                    coerced_total = _coerce_progress_byte_count(update.get("total_bytes"))
+                    total = coerced_total if coerced_total is not None else (previous.total_bytes if previous else None)
+                else:
+                    total = previous.total_bytes if previous else None
+            else:
+                total = previous.total_bytes if previous else None
+            if total is not None and downloaded > total:
+                total = downloaded
+            if update.get("percent") is not None:
+                percent = _coerce_progress_percent(_coerce_progress_rate(update.get("percent")))
+            elif total:
+                percent = _coerce_progress_percent((downloaded / total) * 100)
+            else:
+                percent = None
+            from .models import DownloadProgress
+            progress = DownloadProgress(
+                downloaded_bytes=downloaded, total_bytes=total, percent=percent,
+                phase=phase if phase in {"queued", "connecting", "downloading", "stalled", "retrying", "stopped_partial", "failed", "complete"} else "downloading",
+                last_progress_at=now_iso() if phase != "stalled" else (previous.last_progress_at if previous else now_iso()),
+                speed_bytes_per_second=_coerce_progress_rate(update.get("speed_bytes_per_second")),
+                eta_seconds=_coerce_progress_rate(update.get("eta_seconds")),
+                message=str(update.get("message"))[:500] if update.get("message") else None,
+                resumable=True,
+            )
+            job.download_progress = progress
+            music_download = bool(update.get("music_track"))
+            if phase == "stalled":
+                job.state, job.stage, job.stage_label = "stalled", "music_track" if music_download else "source", "Background song download stalled" if music_download else "YouTube download stalled"
+            elif phase not in {"complete", "failed"}:
+                job.state, job.stage, job.stage_label = "active", "music_track" if music_download else "source", "Downloading background song" if music_download else "Downloading YouTube source"
+                if percent is not None:
+                    job.progress = min(20 if music_download else 15, 5 + percent * (0.15 if music_download else 0.1))
+            self._save(job, private, _check_deleting=False)
 
     def _music_track_source(self, job: Job, private: dict[str, Any]) -> Path | None:
         """Resolve, validate, and persist the selected immutable soundtrack."""
@@ -3461,37 +3485,67 @@ class JobManager:
                 new_job = self._switch_to_fast(job)
             await self.enqueue(new_job.id)
             return new_job
-        if action == "pause" and job.state in {"queued", "active", "recovered"}:
-            job.state, job.stage_label = "paused", "Paused after current safe checkpoint"
-            active = next((step for step in job.steps if step.status == "active"), None)
-            if active and active.detail and not active.detail.startswith("Paused — "):
-                active.detail = f"Paused — {active.detail}"
-        elif action == "resume" and job.state == "paused":
-            job.state, job.stage_label = "queued", "Queued to resume from checkpoint"
-            await self.enqueue(job.id)
-        elif action == "stop-keep" and job.state not in {"complete", "failed"}:
-            with self._queue_lock:
-                self._queued_ids.discard(job.id)
+        if action == "pause":
+            with self._state_lock:
+                job = self.db.get_job(job_id) or job
+                if job.state in {"queued", "active", "recovered"}:
+                    job.state, job.stage_label = "paused", "Paused after current safe checkpoint"
+                    active = next((step for step in job.steps if step.status == "active"), None)
+                    if active and active.detail and not active.detail.startswith("Paused — "):
+                        active.detail = f"Paused — {active.detail}"
+                self._save(job, _check_deleting=False)
+                return job
+        if action == "resume":
+            should_enqueue = False
+            previous_job: Job | None = None
+            with self._state_lock:
+                job = self.db.get_job(job_id) or job
+                if job.state == "paused":
+                    previous_job = job.model_copy(deep=True)
+                    job.state, job.stage_label = "queued", "Queued to resume from checkpoint"
+                    should_enqueue = True
+                self._save(job, _check_deleting=False)
+            if should_enqueue:
                 try:
-                    self._pending_order.remove(job.id)
-                except ValueError:
-                    pass
-            job.state, job.stage_label = "cancelled_kept", "Stopped; completed outputs kept"
-            if job.download_progress and job.download_progress.phase not in {"complete", "failed"}:
-                job.download_progress = job.download_progress.model_copy(update={"phase": "stopped_partial", "message": "Stopped by user; partial download retained"})
-            completed_outputs = sum(1 for clip in job.clips if clip.state == "complete" and clip.output_name)
-            for step in job.steps:
-                if step.status == "active":
-                    detail = "Stopped by user"
-                    if step.id == "render" and job.clips:
-                        detail = f"Stopped by user; {completed_outputs} of {len(job.clips)} rendered"
-                    self._apply_step(job, step, status="skipped", detail=detail)
-                elif step.status == "pending":
-                    if step.id == "verify" and completed_outputs:
-                        self._apply_step(job, step, status="complete", detail=f"{completed_outputs} completed outputs verified")
-                    else:
-                        self._apply_step(job, step, status="skipped", detail="Stopped by user")
-        elif action == "retry-failed":
+                    await self.enqueue(job.id)
+                except QueueFullError:
+                    # A job already assigned to a worker (or waiting in _cooperate)
+                    # wakes from the saved "queued" state without a new slot.
+                    with self._queue_lock:
+                        assigned = job.id in self._running_ids
+                    if not assigned and not self.job_locks[job.id].locked():
+                        if previous_job is not None:
+                            self._save(previous_job)
+                        raise
+            return job
+        if action == "stop-keep":
+            with self._state_lock:
+                job = self.db.get_job(job_id) or job
+                if job.state not in {"complete", "failed"}:
+                    with self._queue_lock:
+                        self._queued_ids.discard(job.id)
+                        try:
+                            self._pending_order.remove(job.id)
+                        except ValueError:
+                            pass
+                    job.state, job.stage_label = "cancelled_kept", "Stopped; completed outputs kept"
+                    if job.download_progress and job.download_progress.phase not in {"complete", "failed"}:
+                        job.download_progress = job.download_progress.model_copy(update={"phase": "stopped_partial", "message": "Stopped by user; partial download retained"})
+                    completed_outputs = sum(1 for clip in job.clips if clip.state == "complete" and clip.output_name)
+                    for step in job.steps:
+                        if step.status == "active":
+                            detail = "Stopped by user"
+                            if step.id == "render" and job.clips:
+                                detail = f"Stopped by user; {completed_outputs} of {len(job.clips)} rendered"
+                            self._apply_step(job, step, status="skipped", detail=detail)
+                        elif step.status == "pending":
+                            if step.id == "verify" and completed_outputs:
+                                self._apply_step(job, step, status="complete", detail=f"{completed_outputs} completed outputs verified")
+                            else:
+                                self._apply_step(job, step, status="skipped", detail="Stopped by user")
+                self._save(job, _check_deleting=False)
+                return job
+        if action == "retry-failed":
             for clip in job.clips:
                 if clip.state == "failed":
                     clip.state, clip.error = "queued", None

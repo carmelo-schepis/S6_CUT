@@ -65,6 +65,12 @@ DELIVERY_AUDIO_RATE = "48000"
 # the delivery ceiling. The progressive branch is only a compatibility fallback
 # for videos that do not expose a mergeable video+audio pair.
 YOUTUBE_FORMAT_SELECTOR = "bv*[height<=1080]+ba/b[height<=1080]"
+# yt-dlp consumes the first "download:" as the template type; the second is
+# the literal marker required by _parse_download_line.
+YTDLP_PROGRESS_TEMPLATE = "download:download:%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s"
+YTDLP_POSTPROCESS_TEMPLATE = "postprocess:postprocess:%(progress.status)s"
+# Announce the sizes of every selected stream before a split video+audio download.
+YTDLP_STREAM_SIZES = "before_dl:streams:%(requested_formats.:.{format_id,filesize})j"
 # YouTube binds full-length Google Video Server access to a per-video
 # Proof-of-Origin token for the mweb client. The provider is an internal Compose
 # service; keeping its URL here ensures every production download uses the same
@@ -615,15 +621,63 @@ def _parse_download_line(line: str) -> dict[str, Any] | None:
     # as a confirmed total to users.
     total_value = number(total)
     total_bytes = _progress_byte_count(total_value) if total_value is not None else None
+    total_corrupt = bool(total and total not in {"NA", "N/A", "none"}) and total_bytes is None
     speed_value = _progress_rate(number(speed))
     eta_value = _progress_rate(number(eta))
     percent_value = number(percent.rstrip("%"))
-    return {
+    parsed: dict[str, Any] = {
         "status": status, "downloaded_bytes": downloaded_bytes or 0,
-        "total_bytes": total_bytes,
         "speed_bytes_per_second": speed_value, "eta_seconds": eta_value,
         "percent": percent_value if percent_value is not None and math.isfinite(percent_value) else None,
     }
+    # Omit total_bytes when the field is corrupt so a saved total is preserved,
+    # while explicit NA/unknown totals still pass total_bytes=None.
+    if not total_corrupt:
+        parsed["total_bytes"] = total_bytes
+    return parsed
+
+
+def _parse_stream_sizes(line: str) -> int | None:
+    """Return the combined stream size when every listed size is known."""
+    if not line.startswith("streams:"):
+        return None
+    try:
+        sizes = json.loads(line.removeprefix("streams:"))
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(sizes, list) or not sizes:
+        return None
+    if all(isinstance(item, dict) for item in sizes):
+        values = [item.get("filesize") for item in sizes]
+    else:
+        values = sizes
+    if not all(isinstance(size, int) and not isinstance(size, bool) and 0 < size <= (1 << 62) for size in values):
+        return None
+    total = sum(values)
+    return total if total <= (1 << 62) else None
+
+
+def _combine_streams(update: dict[str, Any], finished_bytes: int, expected_total: int | None) -> dict[str, Any]:
+    """Report split stream progress as one monotonic download."""
+    downloaded = finished_bytes + update["downloaded_bytes"]
+    raw_total = update.get("total_bytes")
+    if not finished_bytes and not expected_total:
+        if raw_total is not None and downloaded > raw_total:
+            return {**update, "total_bytes": downloaded}
+        return update
+    if expected_total:
+        total = max(expected_total, finished_bytes + (raw_total or 0), downloaded)
+        speed = update["speed_bytes_per_second"]
+        return {
+            **update,
+            "downloaded_bytes": downloaded,
+            "total_bytes": total,
+            "percent": downloaded / total * 100,
+            "eta_seconds": (total - downloaded) / speed if speed else None,
+        }
+    # Without announced sizes, a finished first stream already showed 100%;
+    # clear the combined denominator so the UI never displays e.g. 110 of 200 at 100%.
+    return {**update, "downloaded_bytes": downloaded, "total_bytes": None, "percent": 100.0}
 
 
 def _run_ytdlp_download(
@@ -636,40 +690,117 @@ def _run_ytdlp_download(
     last_byte_progress = started
     last_output = started
     last_downloaded_bytes = 0
+    finished_bytes = 0
+    expected_total: int | None = None
+    max_reported_bytes = 0
+    max_reported_total: int | None = None
+    max_reported_percent: float | None = None
     lines: list[str] = []
-    process: subprocess.Popen[str] | None = None
+    process: subprocess.Popen[bytes] | None = None
+    pending = bytearray()
+    postprocessing = False
     try:
-        process = subprocess.Popen(command, cwd=target_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        process = subprocess.Popen(command, cwd=target_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
         _download_update(progress_callback, phase="connecting", downloaded_bytes=0, total_bytes=None, percent=None, message="Connecting to YouTube")
         assert process.stdout is not None
         selector = selectors.DefaultSelector()
         selector.register(process.stdout, selectors.EVENT_READ)
+
+        def process_line(raw_line: bytes) -> None:
+            nonlocal last_output, last_byte_progress, last_downloaded_bytes
+            nonlocal first_progress, expected_total, finished_bytes, postprocessing
+            nonlocal max_reported_bytes, max_reported_total, max_reported_percent
+            now = time.monotonic()
+            last_output = now
+            clean = raw_line.decode("utf-8", errors="replace").strip()
+            if not clean:
+                return
+            lines.append(clean)
+            if clean.startswith("postprocess:") or clean.startswith(("[Merger]", "[ExtractAudio]", "[Fixup", "[MoveFiles]", "[Metadata]", "[ModifyChapters]")):
+                postprocessing = True
+                last_byte_progress = now
+            expected_total = _parse_stream_sizes(clean) or expected_total
+            update = _parse_download_line(clean)
+            if update is not None:
+                postprocessing = False
+                stream_finished = update["status"] == "finished"
+                if stream_finished:
+                    update["downloaded_bytes"] = max(update["downloaded_bytes"], update.get("total_bytes") or 0)
+                if first_progress is None:
+                    first_progress = now
+                if stream_finished or update["downloaded_bytes"] != last_downloaded_bytes:
+                    last_byte_progress = now
+                    last_downloaded_bytes = update["downloaded_bytes"]
+                effective_expected = max(expected_total, max_reported_total or 0) if expected_total else None
+                combined = dict(_combine_streams(update, finished_bytes, effective_expected))
+                combined["downloaded_bytes"] = max(combined["downloaded_bytes"], max_reported_bytes)
+                max_reported_bytes = combined["downloaded_bytes"]
+                if combined.get("total_bytes") is not None:
+                    combined["total_bytes"] = max(combined["total_bytes"], combined["downloaded_bytes"], max_reported_total or 0)
+                    max_reported_total = combined["total_bytes"]
+                    if effective_expected or (
+                        not finished_bytes
+                        and (combined["downloaded_bytes"] != update["downloaded_bytes"] or combined["total_bytes"] != update.get("total_bytes"))
+                    ):
+                        speed = combined.get("speed_bytes_per_second")
+                        combined["percent"] = combined["downloaded_bytes"] / combined["total_bytes"] * 100
+                        combined["eta_seconds"] = (combined["total_bytes"] - combined["downloaded_bytes"]) / speed if speed else None
+                if combined.get("percent") is not None:
+                    combined["percent"] = max(combined["percent"], max_reported_percent or 0.0)
+                    max_reported_percent = combined["percent"]
+                _download_update(progress_callback, phase="downloading", **combined)
+                if stream_finished:
+                    finished_bytes += update["downloaded_bytes"]
+
+        def drain_chunk(chunk: bytes) -> None:
+            pending.extend(chunk)
+            while True:
+                ends = [idx for idx in (pending.find(b"\n"), pending.find(b"\r")) if idx >= 0]
+                if not ends:
+                    break
+                idx = min(ends)
+                line = bytes(pending[:idx])
+                del pending[:idx + 1]
+                process_line(line)
+
+        def flush_pipe() -> None:
+            while selector.select(timeout=0):
+                chunk = os.read(process.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                drain_chunk(chunk)
+            if pending:
+                process_line(bytes(pending))
+                pending.clear()
+
         while True:
             ready = selector.select(timeout=0.25)
             now = time.monotonic()
             if ready:
-                line = process.stdout.readline()
-                if line:
+                chunk = os.read(process.stdout.fileno(), 4096)
+                if chunk:
                     last_output = now
-                    clean = line.strip()
-                    if clean:
-                        lines.append(clean)
-                    update = _parse_download_line(clean)
-                    if update:
-                        if first_progress is None:
-                            first_progress = now
-                        if update["downloaded_bytes"] != last_downloaded_bytes:
-                            last_byte_progress = now
-                            last_downloaded_bytes = update["downloaded_bytes"]
-                        _download_update(progress_callback, phase="downloading", **update)
-                elif process.poll() is not None:
-                    break
+                    drain_chunk(chunk)
+                else:
+                    if pending:
+                        process_line(bytes(pending))
+                        pending.clear()
+                    if process.poll() is not None:
+                        break
+                    time.sleep(0.05)
             elif process.poll() is not None:
+                flush_pipe()
                 break
-            if cancellation_callback and cancellation_callback():
-                process.terminate()
-                process.wait(timeout=5)
-                raise TranscriptionCancelled("YouTube import cancelled")
+            if cancellation_callback:
+                cancel_started = time.monotonic()
+                if cancellation_callback():
+                    process.terminate()
+                    process.wait(timeout=5)
+                    raise TranscriptionCancelled("YouTube import cancelled")
+                # Blocking in the callback while a job is paused is not download inactivity.
+                blocked = time.monotonic() - cancel_started
+                last_output += blocked
+                last_byte_progress += blocked
             if first_progress is None:
                 # Setup (player JS fetch, JS-challenge solving, PO-token minting)
                 # is silent for long stretches and is a separate budget from the
@@ -679,7 +810,11 @@ def _run_ytdlp_download(
                     process.kill(); process.wait()
                     _download_update(progress_callback, phase="stalled", message="Preparing the download timed out before any data arrived")
                     raise DownloadStalled("Preparing the YouTube download timed out before any data arrived")
-            elif now - last_byte_progress > settings.ytdlp_inactivity_timeout:
+            elif postprocessing and now - last_output > max(settings.ytdlp_setup_timeout, settings.ytdlp_inactivity_timeout):
+                process.kill(); process.wait()
+                _download_update(progress_callback, phase="stalled", message="Post-processing timed out")
+                raise DownloadStalled("Post-processing timed out")
+            elif not postprocessing and now - last_byte_progress > settings.ytdlp_inactivity_timeout:
                 process.kill(); process.wait()
                 _download_update(progress_callback, phase="stalled", message="The download stalled; no data arrived for several minutes")
                 raise DownloadStalled("The download stalled; no data arrived for several minutes")
@@ -719,7 +854,9 @@ def download_youtube(
         "--retries", "3", "--fragment-retries", "3", "--max-filesize", str(settings.max_upload_bytes),
         "--format", YOUTUBE_FORMAT_SELECTOR,
         "--merge-output-format", "mp4", "--output", template,
-        "--progress-template", "download:%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s",
+        "--progress-template", YTDLP_PROGRESS_TEMPLATE,
+        "--progress-template", YTDLP_POSTPROCESS_TEMPLATE,
+        "--print", YTDLP_STREAM_SIZES,
         "--print", "after_move:filepath",
     ]
     for extractor_args in YOUTUBE_EXTRACTOR_ARGS:
@@ -771,7 +908,7 @@ def download_youtube_audio(
                "--retries", "3", "--fragment-retries", "3", "--max-filesize", str(settings.max_upload_bytes), "--write-info-json",
                "--format", "bestaudio/best", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0",
                "--output", str(target.with_suffix(".%(ext)s")),
-               "--progress-template", "download:%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s", url]
+               "--progress-template", YTDLP_PROGRESS_TEMPLATE, "--progress-template", YTDLP_POSTPROCESS_TEMPLATE, url]
     command[-1:-1] = ["--extractor-args", YOUTUBE_EXTRACTOR_ARGS[0], "--extractor-args", YOUTUBE_EXTRACTOR_ARGS[1]]
     try:
         _run_ytdlp_download(command, target.parent, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
