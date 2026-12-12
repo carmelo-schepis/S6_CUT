@@ -204,6 +204,19 @@ def _persisted_batch_target(value: object) -> int | None:
     return None
 
 
+def _private_clip_count(value: object, fallback: int) -> int:
+    """Parse ``count`` from private job JSON without raising on corrupt numbers.
+
+    Checkpoints may store whole-number counts as floats; NaN and infinity must
+    never take down recovery with ``int()`` conversion errors.
+    """
+    parsed = _persisted_batch_target(value)
+    if parsed is not None and parsed >= 1:
+        return parsed
+    safe_fallback = _persisted_batch_target(fallback)
+    return safe_fallback if safe_fallback is not None and safe_fallback >= 1 else 1
+
+
 def _spread_temporal_items(items, requested: int):
     if requested <= 0:
         return []
@@ -1280,7 +1293,7 @@ class JobManager:
         if existing is not None:
             return existing
         project = self.db.get_project(job.project_id)
-        requested = int(private.get("count", project.requested_count if project else 1))
+        requested = _private_clip_count(private.get("count"), project.requested_count if project else 1)
         mode = str(private.get("batch_mode", job.batch_mode))
         target, explanation = resolve_batch_target(requested, mode, source_duration)
         private["effective_target"] = target
@@ -2767,7 +2780,7 @@ class JobManager:
                     if warning not in job.warnings:
                         job.warnings.insert(0, warning)
             if len(candidates) < target and private.get("batch_mode", job.batch_mode) == "high_volume" and not preserve_voice:
-                requested_count = int(private.get("count", target))
+                requested_count = _private_clip_count(private.get("count"), target)
                 final_target, reason = _high_volume_shortfall(requested_count, len(candidates), source_duration, "timed-transcript")
                 job.effective_target = final_target
                 private["effective_target"] = final_target
@@ -3072,7 +3085,7 @@ class JobManager:
                 else:
                     job.warnings.extend(str(item) for item in warning)
             if high_volume and len(windows) < target:
-                requested_count = int(private.get("count", target))
+                requested_count = _private_clip_count(private.get("count"), target)
                 effective, reason = _high_volume_shortfall(requested_count, len(windows), float(metadata["duration"]), "source-timeline")
                 job.effective_target = effective
                 job.cap_explanation = reason
