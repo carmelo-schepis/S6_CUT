@@ -74,6 +74,17 @@ def test_select_candidates_rejects_non_finite_duration_bounds() -> None:
         assert select_candidates(words, "funny", 2, minimum, maximum, strict_bounds=True) == []
 
 
+def test_selection_rejects_fractional_or_non_finite_clip_counts() -> None:
+    """Private JSON can deserialize whole-number targets as floats; fractional counts must not ceil."""
+    words = fixture_words()
+    integer = select_candidates(words, "educational", 3, 8, 24)
+    assert len(integer) == 3
+    assert len(select_candidates(words, "educational", 3.0, 8, 24)) == 3
+    for bad_count in (3.5, float("nan"), float("inf"), True):
+        assert select_candidates(words, "educational", bad_count, 8, 24) == []
+        assert select_candidates(words, "educational", bad_count, 8, 24, strict_bounds=True) == []
+
+
 def test_speech_selection_filters_unusable_timestamps_without_mutating_input() -> None:
     """Smart clip planning calls select_candidates without strict_bounds. Whisper
     can still leave invalid timings in the cached transcript; they must not
