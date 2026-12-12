@@ -281,31 +281,34 @@ restoration service is used.
 
 ## Quality checks
 
+The native frontend checks and Compose configuration validation are:
+
 ```bash
 npm run lint
 npm run typecheck
 npm test
-.venv/bin/python -m pytest engine/tests -q
 npm run build
 docker compose config
 ```
 
-On Windows (PowerShell), run the engine tests with `.venv\Scripts\python -m pytest engine\tests -q`.
-
-The combined frontend and engine quality gate also checks that retired providers do not return to customer-facing source, then runs the checks above that are available through npm:
-
-```bash
-npm run check
-npm run check:providers
-```
-
-When host FFmpeg/FFprobe are unavailable, the reproducible provisioned check
-runs the same frontend checks and the complete engine suite inside a freshly
-built engine image, with isolated temporary data:
+`npm run check` additionally runs the engine suite with the host's FFmpeg/FFprobe.
+Do not use it to validate caption or typography goldens on a host renderer; those
+goldens are pinned to the packaged engine image. For the complete engine suite
+and combined supported quality gate, use the isolated provisioned check below.
+It runs the frontend checks on the host and the engine suite inside a freshly built
+engine image, with isolated temporary data. Neither `npm run check` nor the individual npm
+commands run `docker compose config`; `npm run check:supported` does. The scan
+that keeps retired providers out of customer-facing source runs with
+`npm run check` (or on its own with `npm run check:providers`):
 
 ```bash
 npm run check:supported
 ```
+
+To run only the engine tests directly, use `.venv/bin/python -m pytest engine/tests -q`
+on Linux/macOS or `.venv\Scripts\python -m pytest engine\tests -q` in Windows
+PowerShell. Host-renderer caption/typography golden mismatches are not valid
+results; use `npm run check:supported` for those tests.
 
 The isolated real-browser OpenRouter fallback check builds a temporary Compose
 stack, configures an in-memory provider failure seam, runs local Whisper and
