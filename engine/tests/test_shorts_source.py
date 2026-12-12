@@ -124,3 +124,13 @@ def test_text_overlay_ass_rejects_non_finite_layout(tmp_path, field: str, value:
     with pytest.raises(MediaError, match="finite numbers"):
         _append_text_overlays(ass, [overlay], duration=2, width=1080, height=1920)
     assert ass.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("trim_duration", [float("nan"), float("inf"), -1.0, 0.0])
+def test_text_overlay_ass_rejects_non_finite_or_nonpositive_trim_duration(tmp_path, trim_duration: float) -> None:
+    """Comparisons against NaN never fail, so bounds checks must validate trim duration first."""
+    ass = tmp_path / "overlays.ass"
+    ass.write_text("[Events]\n", encoding="utf-8")
+    overlay = {"text": "Inside", "start": 0.0, "duration": 1.0}
+    with pytest.raises(MediaError, match="fit inside the trimmed output"):
+        _append_text_overlays(ass, [overlay], duration=trim_duration, width=1080, height=1920)

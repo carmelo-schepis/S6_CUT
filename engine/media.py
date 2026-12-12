@@ -1899,7 +1899,15 @@ def _append_text_overlays(path: Path, overlays: list[dict[str, Any]], duration: 
             continue
         start = float(item.get("start", 0))
         item_duration = float(item.get("duration", 0))
-        if not math.isfinite(start) or not math.isfinite(item_duration) or start < 0 or item_duration <= 0 or start + item_duration > duration + 1e-6:
+        if (
+            not math.isfinite(duration)
+            or duration <= 0
+            or not math.isfinite(start)
+            or not math.isfinite(item_duration)
+            or start < 0
+            or item_duration <= 0
+            or start + item_duration > duration + 1e-6
+        ):
             raise MediaError("Text overlay timing must be finite and fit inside the trimmed output")
         end = start + item_duration
         color = str(item.get("color", "#ffffff"))
