@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import math
 from datetime import date
 
 import pytest
 
-from engine.database import Database
+from engine.database import Database, UNSORTED_FOLDER_ID
 from engine.library import LibraryRules, visual_concept
 from engine.models import Asset, Clip, Job, Project
 
@@ -155,6 +156,24 @@ def test_library_and_project_record_deletion_keep_shared_media_safe(tmp_path) ->
     relative = db.blob_relative_path(asset.blob_id)
     assert relative and (tmp_path / relative).is_file()
     assert db.get_asset(asset.id) is not None
+
+
+def test_library_registration_drops_non_finite_duration_metadata(tmp_path) -> None:
+    """FFprobe should never publish corrupt durations, but manual imports must not persist infinity."""
+    db = Database(tmp_path / "db.sqlite3")
+    rules = LibraryRules(db, tmp_path / "library")
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"video")
+    base = dict(
+        title="Clip", origin="generated-clip", project_id="p", job_id="j",
+        clip_id="c", folder_id=UNSORTED_FOLDER_ID,
+    )
+
+    for bad_duration in (math.inf, -math.inf, math.nan):
+        asset = rules.register_managed_video(
+            source, metadata={"duration": bad_duration, "width": 1080, "height": 1920}, **base,
+        )
+        assert asset.duration_seconds is None, f"expected None for {bad_duration!r}, got {asset.duration_seconds!r}"
 
 
 def test_temporary_or_missing_media_cannot_be_registered(tmp_path) -> None:

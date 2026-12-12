@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import mimetypes
 import os
 import re
@@ -14,6 +15,19 @@ from .models import Asset, AssetOrigin, MatchExplanation
 
 
 TOKEN_RE = re.compile(r"[\w'-]+", re.UNICODE)
+
+
+def _metadata_duration(value: object) -> float | None:
+    """Return a finite, non-negative duration for Library metadata, else None."""
+    if value is None:
+        return None
+    try:
+        duration = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(duration) or duration < 0:
+        return None
+    return duration
 
 
 def _parse_active_date(value: str | None) -> date | None:
@@ -98,7 +112,7 @@ class LibraryRules:
             filename=filename or path.name, content_hash=digest, blob_id=digest,
             origin=origin, folder_id=folder_id, source_project_id=project_id,
             source_job_id=job_id, source_clip_id=clip_id,
-            duration_seconds=float(values["duration"]) if values.get("duration") is not None else None,
+            duration_seconds=_metadata_duration(values.get("duration")),
             width=int(values["width"]) if values.get("width") is not None else None,
             height=int(values["height"]) if values.get("height") is not None else None,
             tags=tags or [], triggers=triggers or [], policy=policy,
