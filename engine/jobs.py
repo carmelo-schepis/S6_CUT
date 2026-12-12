@@ -204,21 +204,35 @@ def _persisted_batch_target(value: object) -> int | None:
     return None
 
 
+def _planning_batch_count(value: object) -> int | None:
+    """Return a positive integer clip count for spread/planner input, or ``None``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and 1 <= value <= 500:
+        return value
+    return None
+
+
 def _spread_temporal_items(items, requested: int):
-    if requested <= 0:
+    count = _planning_batch_count(requested)
+    if count is None:
         return []
-    if len(items) <= requested:
+    if len(items) <= count:
         return items
-    if requested == 1:
+    if count == 1:
         return [items[len(items) // 2]]
-    indexes = [round(index * (len(items) - 1) / (requested - 1)) for index in range(requested)]
+    indexes = [round(index * (len(items) - 1) / (count - 1)) for index in range(count)]
     return [items[index] for index in indexes]
 
 
 def _high_volume_smart_candidates(words: list[dict[str, Any]], style: str, requested: int, minimum: float, maximum: float, source_duration: float):
     """Search timed transcript windows, allowing overlap and spreading selections across them."""
+    count = _planning_batch_count(requested)
     if (
-        requested < 1 or not all(math.isfinite(value) for value in (minimum, maximum, source_duration))
+        count is None
+        or not all(math.isfinite(value) for value in (minimum, maximum, source_duration))
         or minimum <= 0 or maximum < minimum or source_duration <= 0
     ):
         return []
@@ -283,7 +297,7 @@ def _high_volume_smart_candidates(words: list[dict[str, Any]], style: str, reque
     candidates = sorted(candidates_by_start.values(), key=lambda candidate: (candidate[0], candidate[1]))
     # Score only the temporally sampled outputs; scores do not affect high-volume
     # selection, so scoring every capacity candidate is wasted work on long sources.
-    candidates = _spread_temporal_items(candidates, requested)
+    candidates = _spread_temporal_items(candidates, count)
     return [Candidate(start, end, segment, _score(segment, style, target)) for start, end, segment in candidates]
 
 
