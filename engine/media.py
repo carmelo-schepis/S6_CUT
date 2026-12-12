@@ -340,6 +340,14 @@ def _rational_to_float(value: str | None) -> float | None:
     return numerator_float / denominator_float
 
 
+def _display_sample_aspect_ratio(video: dict[str, Any]) -> float:
+    """Finite positive SAR for layout, defaulting to square pixels when FFprobe is unusable."""
+    parsed = _rational_to_float(str(video.get("sample_aspect_ratio") or "").replace(":", "/"))
+    if parsed is None or not math.isfinite(parsed) or parsed <= 0:
+        return 1.0
+    return parsed
+
+
 def _rotation_from_stream(video: dict[str, Any]) -> int:
     """Best-effort rotation in degrees (0, 90, 180, 270) from FFprobe output."""
     rotation = video.get("rotation")
@@ -444,7 +452,7 @@ def probe(path: Path, settings: Settings, *, max_seconds: int | None = None) -> 
         "audio_channels": int(audio["channels"]) if audio and str(audio.get("channels", "")).isdigit() else None,
         "frame_rate": round(frame_rate, 3),
         "rotation": _rotation_from_stream(video),
-        "sample_aspect_ratio": _rational_to_float(str(video.get("sample_aspect_ratio") or "").replace(":", "/")) or 1.0,
+        "sample_aspect_ratio": _display_sample_aspect_ratio(video),
     }
 
 
