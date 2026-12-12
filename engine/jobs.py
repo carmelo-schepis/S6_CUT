@@ -681,6 +681,18 @@ def probe_source(job: Job, private: dict[str, Any], source: Path, settings: Sett
     return probe(source, settings)
 
 
+def _saved_source_metadata(private: dict[str, Any]) -> dict[str, Any] | None:
+    """Return saved FFprobe metadata only when its source duration is usable."""
+    metadata = private.get("source_metadata")
+    if not isinstance(metadata, dict):
+        return None
+    try:
+        duration = float(metadata["duration"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    return metadata if math.isfinite(duration) and duration > 0 else None
+
+
 def _media_fn(name: str):
     fn = getattr(media_module, name, None)
     if not callable(fn):
@@ -1291,8 +1303,8 @@ class JobManager:
     # DO-NOT-CHANGE: source is registered as an immutable project-source Library asset
     # and project.source_blob_id is set; sources are never modified in place
     def _register_source(self, job: Job, private: dict[str, Any], source: Path) -> None:
-        metadata = private.get("source_metadata")
-        if not isinstance(metadata, dict):
+        metadata = _saved_source_metadata(private)
+        if metadata is None:
             metadata = probe_source(job, private, source, self.settings)
         project = self.db.get_project(job.project_id)
         title = str(private.get("youtube_title") or "YouTube source") if private.get("url") else (project.name if project else source.stem)
@@ -2624,10 +2636,10 @@ class JobManager:
         if not self._cooperate(job):
             self._save(job)
             return
-        metadata = private.get("source_metadata")
-        if not isinstance(metadata, dict):
+        metadata = _saved_source_metadata(private)
+        if metadata is None:
             self.start_step(job, "probe", detail="Running FFprobe validation", label="Validating source with FFprobe", progress=8, private=private)
-            metadata = probe(source, self.settings)
+            metadata = probe_source(job, private, source, self.settings)
             private["source_metadata"] = metadata
             self.complete_step(job, "probe", detail=_probe_detail(metadata), private=private)
         for warning in _source_quality_warnings(metadata):
@@ -3071,10 +3083,10 @@ class JobManager:
         if not self._cooperate(job):
             self._save(job)
             return
-        metadata = private.get("source_metadata")
-        if not isinstance(metadata, dict):
+        metadata = _saved_source_metadata(private)
+        if metadata is None:
             self.start_step(job, "probe", detail="Running FFprobe validation", label="Validating source for fast cuts", progress=10, private=private)
-            metadata = probe(source, self.settings)
+            metadata = probe_source(job, private, source, self.settings)
             private["source_metadata"] = metadata
             self.complete_step(job, "probe", detail=_probe_detail(metadata), private=private)
         target = self._resolve_batch_target(job, private, float(metadata["duration"]))

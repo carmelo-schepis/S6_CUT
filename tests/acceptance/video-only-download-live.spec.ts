@@ -20,10 +20,13 @@ test("live authorized YouTube source downloads as a complete MP4 with audio", as
   await download.saveAs(artifactPath);
   const stat = await fs.stat(artifactPath);
   expect(stat.size).toBeGreaterThan(50_000);
-  const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration,format_name:stream=codec_type,codec_name", "-of", "json", artifactPath], { encoding: "utf8" })) as { format: { duration: string; format_name: string }; streams: Array<{ codec_type: string; codec_name: string }> };
+  const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,width,height", "-of", "json", artifactPath], { encoding: "utf8" })) as { format: { duration: string; format_name: string }; streams: Array<{ codec_type: string; codec_name: string; width?: number; height?: number }> };
   expect(probe.format.format_name).toContain("mp4");
-  expect(Number(probe.format.duration)).toBeGreaterThan(0);
-  expect(probe.streams.some((stream) => stream.codec_type === "video")).toBeTruthy();
+  // The published video is 133.861s at 16:9. YouTube may change codecs, so those are not pinned.
+  expect(Math.abs(Number(probe.format.duration) - 133.861)).toBeLessThanOrEqual(1.5);
+  const video = probe.streams.find((stream) => stream.codec_type === "video");
+  expect(video?.height).toBeGreaterThanOrEqual(720);
+  expect(video!.width! / video!.height!).toBeCloseTo(16 / 9, 2);
   expect(probe.streams.some((stream) => stream.codec_type === "audio")).toBeTruthy();
   await testInfo.attach("live-youtube-full-source-mp4", { path: artifactPath, contentType: "video/mp4" });
   await testInfo.attach("live-youtube-ffprobe", { body: Buffer.from(JSON.stringify(probe, null, 2)), contentType: "application/json" });

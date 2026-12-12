@@ -239,7 +239,7 @@ def test_render_paths_use_shared_source_layout_filter(monkeypatch: pytest.Monkey
     calls: list[tuple[int, int, int, int, bool]] = []
     metadata = {"width": 640, "height": 360, "rotation": 0, "audio": False, "duration": 2.0}
 
-    def fake_probe(path: Path, __: Settings):
+    def fake_probe(path: Path, __: Settings, **_kwargs):
         return metadata if path == source else {**metadata, "width": 1080, "height": 1920, "duration": 1.0}
 
     def fake_layout(src_width: int, src_height: int, target_width: int, target_height: int, *, centered_partial_fill: bool = False, sample_aspect_ratio: float = 1.0):
