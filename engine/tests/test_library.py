@@ -49,6 +49,17 @@ def test_required_prefer_never_and_negative_rules_are_explainable(tmp_path) -> N
     assert any(item["assetId"] == "c" and "Negative" in item["reason"] for item in blocked.rejected)
 
 
+def test_short_negative_triggers_do_not_match_inside_unrelated_query_tokens(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("overlay", "Smart overlay", "required", ["smart"], negative=["art"]))
+    rules = LibraryRules(db, tmp_path / "library")
+
+    result = rules.explain("smart photography event")
+
+    assert result.selected and result.selected.id == "overlay"
+    assert "smart" in result.matched_triggers
+
+
 def test_expired_required_asset_is_excluded_before_ranking(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     db.save_asset(asset("d", "Old campaign", "required", ["launch"], active_until="2024-01-01"))
