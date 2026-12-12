@@ -294,9 +294,11 @@ docker compose config
 Do not use it to validate caption or typography goldens on a host renderer; those
 goldens are pinned to the packaged engine image. For the complete engine suite
 and combined supported quality gate, use the isolated provisioned check below.
-It runs the frontend checks and engine suite inside a freshly built engine image,
-with isolated temporary data, and checks that retired providers do not return to
-customer-facing source:
+It runs the frontend checks on the host and the engine suite inside a freshly built
+engine image, with isolated temporary data. Neither `npm run check` nor the individual npm
+commands run `docker compose config`; `npm run check:supported` does. The scan
+that keeps retired providers out of customer-facing source runs with
+`npm run check` (or on its own with `npm run check:providers`):
 
 ```bash
 npm run check:supported
