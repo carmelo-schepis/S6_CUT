@@ -3469,6 +3469,19 @@ def render_clip(source: Path, output: Path, *, start: float, end: float, aspect:
     os.replace(temp, output)
 
 
+def _positive_window_count(count: object) -> int | None:
+    """Return a positive integer clip count or ``None`` for unusable planner input."""
+    if isinstance(count, bool) or not isinstance(count, (int, float)):
+        return None
+    try:
+        number = float(count)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number < 1 or number != int(number):
+        return None
+    return int(number)
+
+
 def plan_fast_windows(
     duration: float,
     count: int,
@@ -3502,14 +3515,15 @@ def plan_fast_windows(
     list is shorter and the warning explains why.
     """
     warning = ""
-    if not all(math.isfinite(value) for value in (duration, min_duration, max_duration)):
+    if not all(math.isfinite(value) for value in (duration, min_duration, max_duration, guard_seconds)):
         return [], warning
-    if duration <= 0 or count < 1:
+    requested = _positive_window_count(count)
+    if requested is None or duration <= 0:
         return [], warning
     min_duration = max(0.1, min_duration)
     max_duration = max(min_duration, max_duration)
     guard_seconds = max(0.0, guard_seconds)
-    requested = count
+    count = requested
     if duration < min_duration:
         return [(0.0, round(duration, 6))], "Source is shorter than the minimum window duration; created one clip using the full source."
 
@@ -3557,8 +3571,10 @@ def plan_high_volume_windows(
     """
     if not all(math.isfinite(value) for value in (duration, min_duration, max_duration)):
         return [], ""
-    if duration <= 0 or count < 1 or min_duration <= 0 or max_duration < min_duration:
+    requested = _positive_window_count(count)
+    if requested is None or duration <= 0 or min_duration <= 0 or max_duration < min_duration:
         return [], ""
+    count = requested
     if duration < min_duration:
         return [], "The source contains no window within the requested duration range."
     window_duration = min(max_duration, max(min_duration, duration / count))

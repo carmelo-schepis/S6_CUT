@@ -343,6 +343,22 @@ def test_plan_fast_windows_rejects_non_finite_duration() -> None:
         assert plan_fast_windows(duration, 5, 10, 30, 0) == ([], "")
 
 
+def test_plan_fast_windows_rejects_non_integer_or_non_finite_count() -> None:
+    """Corrupt batch counts must fail closed instead of raising from ``range()``."""
+    for bad_count in (float("nan"), float("inf"), 3.5, True):
+        assert plan_fast_windows(100.0, bad_count, 10, 30, 0) == ([], "")
+    for guard in (float("nan"), float("inf")):
+        assert plan_fast_windows(100.0, 4, 10, 30, guard) == ([], "")
+
+
+def test_plan_high_volume_windows_rejects_non_integer_or_non_finite_count() -> None:
+    """High-volume planning must not treat ``inf`` as a finite requested target."""
+    from engine.media import plan_high_volume_windows
+
+    for bad_count in (float("nan"), float("inf"), 2.9):
+        assert plan_high_volume_windows(100.0, bad_count, 8, 15) == ([], "")
+
+
 def test_plan_fast_windows_warning_shape() -> None:
     """Warning must be a string (falsy when empty) for parent integration."""
     _, warning = plan_fast_windows(100.0, 4, 10, 30, 5)
