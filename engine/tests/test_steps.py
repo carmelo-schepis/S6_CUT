@@ -793,6 +793,21 @@ def test_stale_ytdlp_progress_after_stop_keep_cannot_overwrite_stopped_download(
     assert after.download_progress is not None
     assert after.download_progress.phase == "stopped_partial"
     assert after.download_progress.percent == pytest.approx(50.0)
+    assert after.progress == stopped.progress
+
+    # The worker copies the stopped state before the downloader reports its exit.
+    assert test_manager._cooperate(job) is False
+    test_manager._download_progress(job, private, {"phase": "failed", "message": "Cancelled"})
+    assert test_db.get_job("stop-dl-job").download_progress.phase == "stopped_partial"
+
+    # Stop & keep lands after the callback's check but before its save.
+    job.state, job.download_progress = "active", DownloadProgress(downloaded_bytes=900_000, total_bytes=1_000_000, percent=90.0, phase="downloading")
+    test_manager._save(job, private)
+    assert test_db.get_job("stop-dl-job").download_progress.phase == "stopped_partial"
+
+    # Retrying the import may report progress again.
+    test_manager._download_progress(job, {**private, "retry_import": True}, {"phase": "downloading", "downloaded_bytes": 600_000, "total_bytes": 1_000_000, "percent": 60.0})
+    assert test_db.get_job("stop-dl-job").download_progress.percent == pytest.approx(60.0)
 
 
 def test_stop_keep_skips_pending_and_preserves_terminal(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

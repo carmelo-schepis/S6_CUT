@@ -821,6 +821,8 @@ class JobManager:
             job.stage_label = current.stage_label
             job.error = current.error
             job.steps = current.steps
+            # Stop & keep can land between a download callback and this save.
+            job.download_progress = current.download_progress
         job.updated_at = now_iso()
         self.db.save_job(job, private)
         project = self.db.get_project(job.project_id)
