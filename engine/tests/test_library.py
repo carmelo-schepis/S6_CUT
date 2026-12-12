@@ -196,6 +196,37 @@ def test_library_registration_drops_non_finite_duration_metadata(tmp_path) -> No
         assert asset.duration_seconds is None, f"expected None for {bad_duration!r}, got {asset.duration_seconds!r}"
 
 
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("width", math.nan),
+        ("width", math.inf),
+        ("width", -1080),
+        ("width", 1920.5),
+        ("height", math.nan),
+        ("height", 0),
+        ("height", True),
+    ],
+)
+def test_library_registration_drops_non_finite_dimension_metadata(tmp_path, field: str, bad_value: object) -> None:
+    """Corrupt probe dimensions must not abort Library registration."""
+    db = Database(tmp_path / "db.sqlite3")
+    rules = LibraryRules(db, tmp_path / "library")
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"video")
+    metadata = {"duration": 12, "width": 1080, "height": 1920, field: bad_value}
+    asset = rules.register_managed_video(
+        source,
+        title="Clip",
+        origin="generated-clip",
+        project_id="p",
+        job_id="j",
+        clip_id="c",
+        metadata=metadata,
+    )
+    assert getattr(asset, field) is None
+
+
 def test_temporary_or_missing_media_cannot_be_registered(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     rules = LibraryRules(db, tmp_path / "library")
