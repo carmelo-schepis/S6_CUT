@@ -7,6 +7,7 @@ aliases, brands, people and policy feed deterministic overlay matching in
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,8 @@ _CUT_NUMBER = re.compile(r"\bcut\s*\d+\b", re.IGNORECASE)
 
 
 def normalize_seo_title(value: Any) -> str | None:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     title = _clean(value).strip(" \"'“”‘’")
     title = title.rstrip(".").strip()
     if not title or len(title) > 100 or any(char in "<>" for char in title):
