@@ -164,6 +164,18 @@ def test_word_build_ramp_is_clamped_for_fast_words_and_ends_before_the_fade() ->
     assert envelope.show_end - envelope.fade_out >= settled - 1e-9
 
 
+@pytest.mark.parametrize("animation", ["slow_fade", "line_crossfade", "word_build"])
+def test_plan_envelopes_returns_no_events_for_non_finite_clip_duration(animation: str) -> None:
+    blocks = plan([("hey", 1.0, 1.2)])
+    for duration in (math.nan, math.inf, -1.0):
+        assert mt.plan_envelopes(blocks, animation, duration) == []
+
+
+def test_plan_blocks_ignores_words_with_non_finite_or_inverted_timing() -> None:
+    blocks = plan([("bad", 1.0, 0.5), ("nan", math.nan, 1.0), ("good", 2.0, 2.5)])
+    assert [(word.text, word.start, word.end) for block in blocks for word in block.words] == [("good", 2.0, 2.5)]
+
+
 def test_end_hold_is_bounded_and_clip_end_clamps_everything() -> None:
     held = mt.plan_envelopes(plan([("hey", 1.0, 1.2)]), "word_build", 10)[0]
     assert held.show_end - 1.2 <= mt.MAX_END_HOLD + mt.WORD_BUILD_FADE_OUT + 1e-9
