@@ -684,10 +684,12 @@ class JobManager:
         self._queue_lock = threading.Lock()
         self._deleting_projects: set[str] = set()
         self._deletion_lock = threading.RLock()
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     async def start(self) -> None:
         if self.workers:
             return
+        self._loop = asyncio.get_running_loop()
         for index in range(self.settings.job_workers):
             self.workers.append(asyncio.create_task(self._worker(index), name=f"s6-worker-{index}"))
         recovered: list[str] = []
@@ -798,6 +800,26 @@ class JobManager:
                 await asyncio.to_thread(self._process, job_id)
             finally:
                 self.queue.task_done()
+
+    def _reenqueue_busy_job(self, job_id: str) -> None:
+        """Put a job id back when this worker could not take the per-job lock."""
+        loop = self._loop
+        if loop is None:
+            return
+
+        def schedule() -> None:
+            with self._queue_lock:
+                if job_id in self._queued_ids:
+                    return
+                try:
+                    self.queue.put_nowait(job_id)
+                except asyncio.QueueFull:
+                    loop.call_later(0.1, schedule)
+                    return
+                self._queued_ids.add(job_id)
+                self._pending_order.append(job_id)
+
+        loop.call_soon_threadsafe(schedule)
 
     def _terminalize_retired_script(self, job: Job) -> None:
         """Stop interrupted legacy Script jobs without discarding saved outputs."""
@@ -1200,6 +1222,7 @@ class JobManager:
     def _process(self, job_id: str) -> None:
         lock = self.job_locks[job_id]
         if not lock.acquire(blocking=False):
+            self._reenqueue_busy_job(job_id)
             return
         with self._active_lock:
             self.active_workers += 1
