@@ -306,6 +306,9 @@ read_env() {
   fi
   value="${value#"${value%%[![:space:]]*}"}"
   value="${value%"${value##*[![:space:]]}"}"
+  # Ignore unquoted inline comments (`S6_PORT=8080 # note`), not `#` inside values.
+  [[ "$value" == *" #"* ]] && value="${value%% #*}"
+  value="${value%"${value##*[![:space:]]}"}"
   printf '%s' "${value:-$default}"
 }
 

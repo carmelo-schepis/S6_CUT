@@ -46,6 +46,11 @@ class ReadEnvTrimTests(unittest.TestCase):
         self.assertEqual(value, "127.0.0.1:8080")
         self.assertEqual(web_default, "true")
 
+    def test_inline_comment_does_not_pollute_port_or_default_detection(self):
+        value, web_default = self.read_port_default("S6_PORT=127.0.0.1:8080  # published web UI")
+        self.assertEqual(value, "127.0.0.1:8080")
+        self.assertEqual(web_default, "true")
+
 
 if __name__ == "__main__":
     unittest.main()
