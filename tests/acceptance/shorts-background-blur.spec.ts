@@ -24,7 +24,7 @@ const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(reso
 
 function engineBinary(args: string[]) {
   return new Promise<Buffer>((resolve, reject) => {
-    const child = spawn("docker", ["compose", "exec", "-T", "engine", ...args], { cwd: root });
+    const child = spawn("docker", ["compose", "-p", process.env.S6_ACCEPTANCE_COMPOSE_PROJECT!, "exec", "-T", "engine", ...args], { cwd: root });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
@@ -190,6 +190,13 @@ async function analyzeJob(result: { job: Job }, aspect: Aspect) {
 }
 
 test("renders undarkened blurred Shorts backgrounds across every aspect", async ({ page }) => {
+  const acceptanceUrl = process.env.S6_ACCEPTANCE_URL;
+  const composeProject = process.env.S6_ACCEPTANCE_COMPOSE_PROJECT;
+  test.skip(process.env.S6_ACCEPTANCE_ISOLATED !== "1" || !acceptanceUrl || !composeProject,
+    "set S6_ACCEPTANCE_ISOLATED=1, S6_ACCEPTANCE_URL and S6_ACCEPTANCE_COMPOSE_PROJECT to run background blur against a disposable stack");
+  if (composeProject === "s6-cut") throw new Error("Shorts background blur refuses the default s6-cut compose project.");
+  const port = new URL(acceptanceUrl!).port;
+  if (!port || port === "8080" || port === "8001") throw new Error("Shorts background blur refuses the default application ports.");
   await fs.mkdir(artifacts, { recursive: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   const projectIds: string[] = [];
