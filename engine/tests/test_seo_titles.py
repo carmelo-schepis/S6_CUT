@@ -129,6 +129,7 @@ def test_seo_title_normalisation_rejects_non_finite_numeric_inputs():
     assert normalize_seo_title(float("nan")) is None
     assert normalize_seo_title(float("inf")) is None
     assert normalize_seo_title(-float("inf")) is None
+    assert normalize_seo_title(10**400) is None
 
 
 def test_project_name_is_auto_treats_legacy_placeholder_as_auto():

@@ -156,7 +156,7 @@ _CUT_NUMBER = re.compile(r"\bcut\s*\d+\b", re.IGNORECASE)
 
 
 def normalize_seo_title(value: Any) -> str | None:
-    if isinstance(value, (int, float)) and not math.isfinite(float(value)):
+    if isinstance(value, float) and not math.isfinite(value):
         return None
     title = _clean(value).strip(" \"'“”‘’")
     title = title.rstrip(".").strip()
