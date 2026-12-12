@@ -45,6 +45,9 @@ def test_multi_word_tags_match_as_phrases_without_matching_unrelated_single_toke
     assert "The Beatles" in result.matched_triggers
     assert result.score == 12 + 18
 
+    partial = rules.explain("The Beatlesmania tour")
+    assert partial.selected is None
+
     no_art = rules.explain("This smart campaign keeps going")
     assert no_art.selected is None or no_art.selected.id != "noise"
 

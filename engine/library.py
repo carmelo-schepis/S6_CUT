@@ -31,13 +31,9 @@ def normalize(value: str) -> str:
 
 
 def _normalized_tag_in_query(tag: str, query: str) -> bool:
-    """Match multi-word tags as phrases; single-token tags as whole query words."""
+    """Match tags, including multi-word ones, only on whole query words."""
     normalized = normalize(tag)
-    if not normalized:
-        return False
-    if " " in normalized:
-        return normalized in query
-    return normalized in query.split()
+    return bool(normalized) and f" {normalized} " in f" {query} "
 
 
 @dataclass(frozen=True)
