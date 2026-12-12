@@ -3494,6 +3494,21 @@ def render_clip(source: Path, output: Path, *, start: float, end: float, aspect:
     os.replace(temp, output)
 
 
+def _normalize_window_count(count: object) -> int | None:
+    """Return a positive clip count, accepting whole-number floats from JSON.
+
+    Fractional values, booleans, and non-finite numbers are rejected: the planners
+    must fail closed rather than crashing in ``range(count)`` or truncating.
+    """
+    if isinstance(count, bool):
+        return None
+    if isinstance(count, float) and math.isfinite(count) and count.is_integer():
+        count = int(count)
+    if isinstance(count, int) and count >= 1:
+        return count
+    return None
+
+
 def plan_fast_windows(
     duration: float,
     count: int,
@@ -3527,9 +3542,13 @@ def plan_fast_windows(
     list is shorter and the warning explains why.
     """
     warning = ""
-    if not all(math.isfinite(value) for value in (duration, min_duration, max_duration)):
+    if not all(math.isfinite(value) for value in (duration, min_duration, max_duration, guard_seconds)):
         return [], warning
-    if duration <= 0 or count < 1:
+    normalized_count = _normalize_window_count(count)
+    if normalized_count is None:
+        return [], warning
+    count = normalized_count
+    if duration <= 0:
         return [], warning
     min_duration = max(0.1, min_duration)
     max_duration = max(min_duration, max_duration)
@@ -3582,8 +3601,10 @@ def plan_high_volume_windows(
     """
     if not all(math.isfinite(value) for value in (duration, min_duration, max_duration)):
         return [], ""
-    if duration <= 0 or count < 1 or min_duration <= 0 or max_duration < min_duration:
+    normalized_count = _normalize_window_count(count)
+    if normalized_count is None or duration <= 0 or min_duration <= 0 or max_duration < min_duration:
         return [], ""
+    count = normalized_count
     if duration < min_duration:
         return [], "The source contains no window within the requested duration range."
     window_duration = min(max_duration, max(min_duration, duration / count))
