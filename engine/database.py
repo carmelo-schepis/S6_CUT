@@ -1358,11 +1358,11 @@ class Database:
                 return None
             try:
                 payload = json.loads(row["payload"])
-            except (TypeError, ValueError, json.JSONDecodeError):
-                db.execute("DELETE FROM analysis_cache WHERE cache_key=?", (key,))
-                return None
+            except (TypeError, ValueError):
+                payload = None
             if not isinstance(payload, dict):
-                db.execute("DELETE FROM analysis_cache WHERE cache_key=?", (key,))
+                # Match the payload too: another worker may have just replaced this row.
+                db.execute("DELETE FROM analysis_cache WHERE cache_key=? AND payload=?", (key, row["payload"]))
                 return None
             return payload
 
