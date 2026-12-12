@@ -237,3 +237,47 @@ def test_fragment_restart_byte_regression_does_not_trigger_byte_stall(tmp_path: 
     )
     assert result == [tmp_path / "source-fixture.mp4"]
     assert not any(item.get("phase") == "stalled" for item in updates)
+
+
+def test_job_download_progress_rejects_non_finite_percent(tmp_path: Path) -> None:
+    """NaN percent must not clamp to 100% and inflate the source-download progress bar."""
+    import math
+    from dataclasses import replace
+
+    from engine.config import settings as app_settings
+    from engine.database import Database
+    from engine.jobs import JobManager
+    from engine.library import LibraryRules
+    from engine.models import Job, Project
+    from engine.providers import ProfileService
+    from engine.security import SecretVault
+
+    settings = replace(app_settings, data_path=tmp_path)
+    database = Database(tmp_path / "s6-cut.sqlite3")
+    manager = JobManager(
+        database,
+        LibraryRules(database, tmp_path / "library"),
+        ProfileService(database, SecretVault(tmp_path / "secrets" / "instance.key")),
+        settings,
+    )
+    project = Project(
+        id="proj", name="proj", mode="clip", style="educational", state="queued",
+        source_name="source.mp4", source_kind="upload", requested_count=1,
+    )
+    job = Job(
+        id="job", project_id=project.id, mode="clip", processing_mode="smart", state="active",
+        stage="source", stage_label="Downloading", progress=0, style="educational",
+    )
+    private: dict[str, object] = {}
+    database.save_project(project)
+    database.save_job(job, private)
+
+    for bad_percent in (math.nan, math.inf, -math.inf):
+        job.progress = 0
+        manager._download_progress(
+            job, private,
+            {"phase": "downloading", "percent": bad_percent, "downloaded_bytes": 50, "total_bytes": 1000},
+        )
+        assert job.download_progress is not None
+        assert job.download_progress.percent is None
+        assert job.progress < 10

@@ -1414,11 +1414,25 @@ class JobManager:
         total_raw = update.get("total_bytes")
         total = int(total_raw) if total_raw is not None else (previous.total_bytes if previous else None)
         percent_raw = update.get("percent")
-        percent = float(percent_raw) if percent_raw is not None else (downloaded / total * 100 if total else None)
+        if percent_raw is not None:
+            try:
+                percent_value = float(percent_raw)
+            except (TypeError, ValueError):
+                percent_value = None
+        elif total:
+            try:
+                percent_value = downloaded / total * 100
+            except ZeroDivisionError:
+                percent_value = None
+        else:
+            percent_value = None
+        if percent_value is not None and not math.isfinite(percent_value):
+            percent_value = None
+        percent = max(0.0, min(100.0, percent_value)) if percent_value is not None else None
         from .models import DownloadProgress
         progress = DownloadProgress(
             downloaded_bytes=max(0, downloaded), total_bytes=total,
-            percent=max(0, min(100, percent)) if percent is not None else None,
+            percent=percent,
             phase=phase if phase in {"queued", "connecting", "downloading", "stalled", "retrying", "stopped_partial", "failed", "complete"} else "downloading",
             last_progress_at=now_iso() if phase != "stalled" else (previous.last_progress_at if previous else now_iso()),
             speed_bytes_per_second=update.get("speed_bytes_per_second"), eta_seconds=update.get("eta_seconds"),
