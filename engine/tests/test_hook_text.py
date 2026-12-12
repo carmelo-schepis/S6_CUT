@@ -1,5 +1,16 @@
-from engine.hook_text import HOOK_TEXT_MAX_LENGTH, HOOK_TEXT_SCHEMA, hook_text_prompt, hook_text_schema, normalize_hook_text
+from engine.hook_text import HOOK_TEXT_MAX_LENGTH, HOOK_TEXT_SCHEMA, hook_text_prompt, hook_text_schema, normalize_hook_text, provider_json_index
 from engine.media import probe, render_clip, write_ass
+
+
+def test_provider_json_index_accepts_whole_number_floats_and_rejects_invalid_values():
+    assert provider_json_index(1) == 1
+    assert provider_json_index(1.0) == 1
+    assert provider_json_index(2.0) == 2
+    assert provider_json_index(0) == 0
+    assert provider_json_index(True) is None
+    assert provider_json_index(1.5) is None
+    assert provider_json_index(float("nan")) is None
+    assert provider_json_index("1") is None
 
 
 def test_hook_prompt_contains_contract_and_clip_context():

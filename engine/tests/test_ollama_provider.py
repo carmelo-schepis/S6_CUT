@@ -289,6 +289,38 @@ def test_every_worker_step_of_an_ollama_job_stays_on_ollama(monkeypatch, tmp_pat
     assert saved.clips[0].title_source == "ai"
 
 
+def test_planner_accepts_whole_number_float_indexes_and_rejects_fractions(monkeypatch, tmp_path):
+    db, manager = _ollama_job(tmp_path)
+    pool = [SimpleNamespace(start=float(i), end=i + 12.0, words=[]) for i in range(3)]
+    monkeypatch.setattr("engine.jobs.select_candidates", lambda *args, **kwargs: pool)
+    reply = [1.0]
+
+    async def planned(*_args, **_kwargs):
+        return {"indexes": reply}
+
+    monkeypatch.setattr(manager.profiles, "openrouter_json", planned)
+    job, private = db.get_job("j"), db.get_job_private("j")
+    assert manager._plan_smart_candidates(job, private, []) == [pool[1]]
+    assert job.warnings == []
+
+    reply[:] = [1.5]
+    job.steps = manager._smart_steps(True, include_hook_text=True, provider_name="Ollama")
+    assert manager._plan_smart_candidates(job, private, []) == [pool[0]]
+    assert job.warnings and next(step for step in job.steps if step.id == "openrouter").status == "failed"
+
+
+def test_hook_batch_accepts_whole_number_float_indexes(monkeypatch, tmp_path):
+    db, manager = _ollama_job(tmp_path)
+
+    async def hooks(*_args, **_kwargs):
+        return {"hooks": [{"index": 1.0, "text": "A small garden can feed a family."}]}
+
+    monkeypatch.setattr(manager.profiles, "openrouter_json", hooks)
+    job, private = db.get_job("j"), db.get_job_private("j")
+    manager._generate_hook_text(job, private, [{"text": "We can grow vegetables in a small garden.", "start": 1, "end": 5}])
+    assert db.get_job("j").clips[0].hook_text == "A small garden can feed a family."
+
+
 def test_offline_ollama_during_planning_falls_back_and_names_ollama(monkeypatch, tmp_path):
     db, manager = _ollama_job(tmp_path)
 

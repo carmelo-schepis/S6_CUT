@@ -32,7 +32,7 @@ from .models import (
 )
 from .seo_titles import SEO_PROMPT_VERSION, SEO_TITLE_RULES, fallback_clip_title, normalize_seo_description, normalize_seo_title, project_name_is_auto, source_context_title
 from .editing_presets import manifest_summary, normalize_editing_presentation, sanitize_for_uncaptioned_path
-from .hook_text import HOOK_TEXT_RULES, hook_text_clips, hook_text_schema, local_hook_text, normalize_hook_text
+from .hook_text import HOOK_TEXT_RULES, hook_text_clips, hook_text_schema, local_hook_text, normalize_hook_text, provider_json_index
 from .providers import ProfileService, ProviderError, ollama_model_missing, provider_runtime_message
 from .security import confined, redact, safe_archive_title, safe_filename
 from .selection import Candidate, _score, _timed_words, candidate_quality, clip_from_candidate, select_candidates, select_music_candidates
@@ -2007,7 +2007,8 @@ class JobManager:
         indexes = result.get("indexes") if isinstance(result, dict) else None
         if not isinstance(indexes, list) or not indexes or len(indexes) > requested:
             return self._local_planning_fallback(job, private, pool, ValueError(f"{job_provider_name(job)} returned a malformed planning response"))
-        if any(type(index) is not int or not 0 <= index < len(pool) for index in indexes):
+        indexes = [provider_json_index(index) for index in indexes]
+        if any(index is None or not 0 <= index < len(pool) for index in indexes):
             return self._local_planning_fallback(job, private, pool, ValueError(f"{job_provider_name(job)} returned invalid candidate indexes"))
         unique = list(dict.fromkeys(indexes))
         if not unique:
@@ -2209,15 +2210,16 @@ class JobManager:
             seen: set[int] = set()
             valid_indexes = {clip.index for clip in job.clips}
             for item in hooks:
-                if not isinstance(item, dict) or type(item.get("index")) is not int or item["index"] not in valid_indexes or item["index"] in seen:
+                index = provider_json_index(item.get("index")) if isinstance(item, dict) else None
+                if index is None or index not in valid_indexes or index in seen:
                     invalid_items = True
                     continue
-                seen.add(item["index"])
+                seen.add(index)
                 normalized = normalize_hook_text(item.get("text"))
                 if normalized is None:
                     invalid_items = True
                     continue
-                values[item["index"]] = normalized
+                values[index] = normalized
             if seen != valid_indexes:
                 invalid_items = True
             for clip in job.clips:
