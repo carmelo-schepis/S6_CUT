@@ -291,7 +291,7 @@ docker compose config
 
 On Windows (PowerShell), run the engine tests with `.venv\Scripts\python -m pytest engine\tests -q`.
 
-The combined frontend and engine quality gate also checks that retired providers do not return to customer-facing source, then runs the checks above that are available through npm:
+The combined frontend and engine quality gate checks that retired providers do not return to customer-facing source, then runs the frontend and engine checks available through npm. It does not run `docker compose config`; run that command separately when validating the Compose configuration:
 
 ```bash
 npm run check
