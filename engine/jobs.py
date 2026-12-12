@@ -881,6 +881,8 @@ class JobManager:
             job.stage_label = current.stage_label
             job.error = current.error
             job.steps = current.steps
+            # Stop & keep can land between a download callback and this save.
+            job.download_progress = current.download_progress
         job.updated_at = now_iso()
         self.db.save_job(job, private)
         project = self.db.get_project(job.project_id)
@@ -1454,6 +1456,15 @@ class JobManager:
         return self.db.publish_clip_output(job, clip, asset, relative, output.stat().st_size, private=private)
 
     def _download_progress(self, job: Job, private: dict[str, Any], update: dict[str, Any]) -> None:
+        current = self.db.get_job(job.id)
+        if not current:
+            return
+        if self._project_is_deleting(job.project_id):
+            return
+        # A downloader may emit one more progress line after Stop & keep; ignore
+        # it so the UI keeps the stopped_partial row instead of a live download.
+        if current.state == "cancelled_kept" and not (private or {}).get("retry_import"):
+            return
         previous = job.download_progress
         phase = str(update.get("phase") or "downloading")
         downloaded = _coerce_progress_byte_count(update.get("downloaded_bytes"))
