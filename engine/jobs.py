@@ -1919,7 +1919,8 @@ class JobManager:
         indexes = result.get("indexes") if isinstance(result, dict) else None
         if not isinstance(indexes, list) or not indexes or len(indexes) > requested:
             return self._local_planning_fallback(job, private, pool, ValueError(f"{job_provider_name(job)} returned a malformed planning response"))
-        if any((index := provider_json_index(raw)) is None or not 0 <= index < len(pool) for raw in indexes):
+        indexes = [provider_json_index(index) for index in indexes]
+        if any(index is None or not 0 <= index < len(pool) for index in indexes):
             return self._local_planning_fallback(job, private, pool, ValueError(f"{job_provider_name(job)} returned invalid candidate indexes"))
         unique = list(dict.fromkeys(indexes))
         if not unique:
