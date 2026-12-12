@@ -35,7 +35,7 @@ The browser owns interaction state. The engine is authoritative for projects, jo
 
 1. Stream an upload into a `.uploading` file with a hard byte limit, then atomically promote it.
 2. Validate the source with FFprobe before creating processing work.
-3. Create the project and immutable job settings snapshot in SQLite. Clip jobs record a resolved `processing_mode`: `auto` becomes `smart` only when the selected OpenRouter profile is configured and connected, otherwise `fast`. Legacy defaults remain for reading old records only.
+3. Create the project and immutable job settings snapshot in SQLite. Clip jobs record a resolved `processing_mode`: `auto` resolves to `smart` regardless of whether an OpenRouter profile is configured or connected; `fast` must be selected explicitly. Legacy defaults remain for reading old records only.
 4. Before announcing each stage/result, save the SQLite job and atomically replace `jobs/<uuid>/state.json`.
 5. Smart mode transcribes with visible Whisper model stages; fast mode skips transcription, providers, selection, Library resolution, and captions entirely — it probes, plans neutral windows with `plan_fast_windows`, and renders each cut independently with `render_fast_clip` (silent sources allowed).
 6. Generate sentence-aware, duration-bounded, deterministic candidates and score components.
