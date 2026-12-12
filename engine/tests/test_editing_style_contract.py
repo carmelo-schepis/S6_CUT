@@ -92,6 +92,19 @@ def test_normalize_degrades_unknown_ids_and_ignores_unversioned_values() -> None
     assert value == {"version": 1, "caption_preset": "editorial_default", "video_filter": "warm", "heading_style": "plain", "emoji_mode": "existing"}
 
 
+@pytest.mark.parametrize("version", ["1", 1.0])
+def test_normalize_accepts_version_coercion_from_private_json(version) -> None:
+    """Saved private payloads are plain JSON, so version can deserialize as a string or float."""
+    chosen = {"version": version, "caption_preset": "word_pop", "video_filter": "warm", "heading_style": "dark_box", "emoji_mode": "off"}
+    assert normalize_editing_presentation(chosen) == {
+        "version": 1,
+        "caption_preset": "word_pop",
+        "video_filter": "warm",
+        "heading_style": "dark_box",
+        "emoji_mode": "off",
+    }
+
+
 def test_manifest_summary_has_ids_and_labels_only_when_chosen() -> None:
     assert manifest_summary(None) is None
     summary = manifest_summary({"version": 1, "caption_preset": "dark_caption_plate", "video_filter": "black_white", "heading_style": "dark_box", "emoji_mode": "off"})
