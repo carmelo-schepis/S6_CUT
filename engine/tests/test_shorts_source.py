@@ -111,3 +111,16 @@ def test_output_volume_gain_ignores_non_finite_persisted_values(garbage: object)
 @pytest.mark.parametrize(("value", "expected"), [(0.0, 0.0), (1.25, 1.25), (5.0, 2.0), (-3.0, 0.0)])
 def test_output_volume_gain_clamps_finite_values(value: float, expected: float) -> None:
     assert _output_volume_gain(value) == expected
+
+
+@pytest.mark.parametrize("field", ["size", "x", "y"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_text_overlay_ass_rejects_non_finite_layout(tmp_path, field: str, value: float) -> None:
+    ass = tmp_path / "overlays.ass"
+    ass.write_text("[Events]\n", encoding="utf-8")
+    overlay = {"text": "Bad layout", "start": 0, "duration": 1, "size": 48, "x": 0.25, "y": 0.75}
+    overlay[field] = value
+    before = ass.read_text(encoding="utf-8")
+    with pytest.raises(MediaError, match="finite numbers"):
+        _append_text_overlays(ass, [overlay], duration=2, width=1080, height=1920)
+    assert ass.read_text(encoding="utf-8") == before
