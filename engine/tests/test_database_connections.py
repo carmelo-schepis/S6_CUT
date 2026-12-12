@@ -36,3 +36,23 @@ def test_context_managed_database_connection_closes_after_rollback(tmp_path: Pat
     assert database.cache_get("rollback-close") is None
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         connection.execute("SELECT 1")
+
+
+def test_analysis_cache_get_treats_corrupt_payload_as_miss(tmp_path: Path):
+    database = Database(tmp_path / "s6-cut.sqlite3")
+    database.cache_put("transcript-cache", "2026-06-05T00:00:00+00:00", {"words": []})
+
+    with database._connect() as connection:
+        connection.execute(
+            "UPDATE analysis_cache SET payload=? WHERE cache_key=?",
+            ("not-json", "transcript-cache"),
+        )
+
+    assert database.cache_get("transcript-cache") is None
+
+    with database._connect() as connection:
+        row = connection.execute(
+            "SELECT payload FROM analysis_cache WHERE cache_key=?",
+            ("transcript-cache",),
+        ).fetchone()
+    assert row is None
