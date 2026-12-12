@@ -3409,7 +3409,7 @@ def render_clip(source: Path, output: Path, *, start: float, end: float, aspect:
     width, height = dimensions(aspect)
     subscribe_schedule = schedule_subscribe_animation(duration, content_format=content_format or "short", config=subscribe_animation)
     hook_end_time = subscribe_schedule[0][0] if subscribe_schedule else duration
-    source_meta = probe(source, settings)
+    source_meta = probe(source, settings, max_seconds=settings.max_long_source_seconds if content_format == "long" else None)
     src_width, src_height = source_meta["width"], source_meta["height"]
     if source_meta["rotation"] % 180:
         src_width, src_height = src_height, src_width
@@ -3839,7 +3839,7 @@ def render_fast_clip(
         )
         return
 
-    meta = probe(source, settings)
+    meta = probe(source, settings, max_seconds=settings.max_long_source_seconds if content_format == "long" else None)
     if has_audio and not meta["audio"]:
         raise MediaError("Fast clip requested audio but the source has no audio track")
     # FFmpeg applies display-matrix autorotation before video filters. Probe
