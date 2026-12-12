@@ -335,9 +335,13 @@ def _validate_output(path: Path, expected_frames: int, channels: int, ffprobe: s
 def validate_voice_stem(path: Path | str, duration: float, settings: Any) -> bool:
     """Return whether a cached stem is a valid, duration-aligned PCM WAV."""
     try:
+        duration_value = float(duration)
+        if not np.isfinite(duration_value) or duration_value <= 0:
+            return False
         with wave.open(str(path), "rb") as wav:
             frames, channels = wav.getnframes(), wav.getnchannels()
-        if channels not in (1, 2) or abs(frames / MODEL_SAMPLE_RATE - duration) > max(0.1, duration * 0.005):
+        tolerance = max(0.1, duration_value * 0.005)
+        if channels not in (1, 2) or abs(frames / MODEL_SAMPLE_RATE - duration_value) > tolerance:
             return False
         _validate_output(Path(path), frames, channels, settings.ffprobe)
         return True
