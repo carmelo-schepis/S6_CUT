@@ -126,7 +126,7 @@ TrueNAS Custom App UI fields and YAML support can change by release. `docker com
 ## Portainer Stack
 
 1. Create a Stack from the repository or upload `compose.yaml`.
-2. Use an absolute `S6_DATA_PATH` on the Docker host. For LAN access, set `S6_PORT` to the intended host address and port (for example, `192.168.1.50:8080`). A bare port such as `8080` publishes on all host interfaces. The desktop default `127.0.0.1:8080` allows access from the Docker host.
+2. Use an absolute `S6_DATA_PATH` on the Docker host. The Compose default `127.0.0.1:8080` allows access from the Docker host only. For LAN access, set `S6_PORT` to the intended host address and port (for example, `192.168.1.50:8080`); a bare numeric override such as `8080` publishes on all host interfaces.
 3. Deploy the Stack and wait for both health checks.
 4. Open the configured web address from a trusted LAN or VPN.
 
