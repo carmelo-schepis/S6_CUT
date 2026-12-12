@@ -118,6 +118,13 @@ def test_youtube_urls_reject_redirects_and_ambiguous_video_ids(url, monkeypatch)
         validate_youtube_url(url)
 
 
+def test_youtube_url_validation_requires_at_least_one_public_resolution(monkeypatch) -> None:
+    url = "https://www.youtube.com/watch?v=8xEuFQz4E4A"
+    monkeypatch.setattr("engine.security.socket.getaddrinfo", lambda *_args, **_kwargs: [])
+    with pytest.raises(ValueError, match="could not be resolved"):
+        validate_youtube_url(url)
+
+
 
 @pytest.mark.parametrize("suffix", ["", "=", "==", " ", "\n", " \n", "=\n"])
 def test_signed_link_accepts_equivalent_base64_padding_and_whitespace(tmp_path, monkeypatch, suffix: str) -> None:
