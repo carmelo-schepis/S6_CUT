@@ -103,6 +103,13 @@ def normalize_text(text: str) -> str:
 
 def qa_cues(cues: list[dict[str, Any]], duration: float, *, aspect: str = "9:16", foreground: str = "#FFFFFF", background: str = "#000000", presentation: str | None = None, style: str | None = None) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
+    duration_ok = isinstance(duration, (int, float)) and math.isfinite(duration) and duration > 0
+    if not duration_ok:
+        findings.append({
+            "code": "invalid_duration",
+            "severity": "error",
+            "message": "Clip duration must be a finite positive number.",
+        })
     previous_end = 0.0
     for index, cue in enumerate(cues):
         cue_id = str(cue.get("id", index))
@@ -116,12 +123,13 @@ def qa_cues(cues: list[dict[str, Any]], duration: float, *, aspect: str = "9:16"
             add("invalid_start", "error", "Caption start must be finite and non-negative.")
         if not isinstance(end, (int, float)) or not math.isfinite(end) or end <= (start if isinstance(start, (int, float)) else 0):
             add("invalid_end", "error", "Caption end must be greater than start.")
-        elif end > duration:
+        elif duration_ok and end > duration:
             add("end_beyond_duration", "error", "Caption end exceeds clip duration.")
         if isinstance(start, (int, float)) and start < previous_end:
             add("overlap", "error", "Caption cues must not overlap.")
         valid_timing = (
-            isinstance(start, (int, float))
+            duration_ok
+            and isinstance(start, (int, float))
             and math.isfinite(start)
             and start >= 0
             and isinstance(end, (int, float))
