@@ -265,7 +265,7 @@ class TitleBackfill:
                     skipped.append(TitleSkip(asset_id=target.asset.id, title=target.asset.title, reason="AI request failed; try again"))
                 break
             cost = usage.get("cost") if isinstance(usage, dict) else None
-            if not isinstance(cost, (int, float)) or cost < 0:
+            if not isinstance(cost, (int, float)) or not math.isfinite(float(cost)) or cost < 0:
                 all_actual = False
                 prompt_tokens = usage.get("prompt_tokens") if isinstance(usage, dict) and isinstance(usage.get("prompt_tokens"), int) else (len(SEO_TITLE_RULES) + len(user)) // 4
                 completion_tokens = usage.get("completion_tokens") if isinstance(usage, dict) and isinstance(usage.get("completion_tokens"), int) else max_tokens
