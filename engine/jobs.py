@@ -204,6 +204,17 @@ def _persisted_batch_target(value: object) -> int | None:
     return None
 
 
+def _private_tint_opacity(value: object, *, default: int = 0) -> int:
+    """Parse tint opacity from persisted job JSON without aborting render recovery."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and 0 <= value <= 100:
+        return value
+    return default
+
+
 def _spread_temporal_items(items, requested: int):
     if requested <= 0:
         return []
@@ -2921,7 +2932,7 @@ class JobManager:
                     "has_audio": bool(metadata["audio"]),
                     "muted": bool(private.get("muted", False)), "volume": float(private.get("volume", 1.0)),
                     "filter_preset": str(private.get("filter_preset", "none")), "filter_intensity": float(private.get("filter_intensity", 1.0)),
-                    "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": int(private.get("tint_opacity", 0)),
+                    "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": _private_tint_opacity(private.get("tint_opacity")),
                     "text_overlays": private.get("text_overlays", []),
                     # Keep transcript words available to render_clip so it can write
                     # downloadable SRT/VTT sidecars even when visual burn-in is off.
@@ -3159,7 +3170,7 @@ class JobManager:
                         else:
                             warning = f"Clip {clip.index}: Local captioning unavailable; exported without captions. ({detail})"
                         job.warnings.append(warning)
-                render_kwargs: dict[str, Any] = {"start": clip.start, "end": clip.end, "aspect": private["aspect_ratio"], "has_audio": has_audio, "settings": self.settings, "muted": bool(private.get("muted", False)), "volume": float(private.get("volume", 1.0)), "filter_preset": str(private.get("filter_preset", "none")), "filter_intensity": float(private.get("filter_intensity", 1.0)), "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": int(private.get("tint_opacity", 0)), "text_overlays": private.get("text_overlays", []), **_centered_partial_fill_kwargs(render, centered_partial_fill_eligible(job, private, metadata)), **_subscribe_render_kwargs(render, private.get("subscribe_animation"))}
+                render_kwargs: dict[str, Any] = {"start": clip.start, "end": clip.end, "aspect": private["aspect_ratio"], "has_audio": has_audio, "settings": self.settings, "muted": bool(private.get("muted", False)), "volume": float(private.get("volume", 1.0)), "filter_preset": str(private.get("filter_preset", "none")), "filter_intensity": float(private.get("filter_intensity", 1.0)), "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": _private_tint_opacity(private.get("tint_opacity")), "text_overlays": private.get("text_overlays", []), **_centered_partial_fill_kwargs(render, centered_partial_fill_eligible(job, private, metadata)), **_subscribe_render_kwargs(render, private.get("subscribe_animation"))}
                 if embed_subtitles:
                     render_kwargs["embed_subtitles"] = True
                 # Style is a rendering input even when there are no caption words;
