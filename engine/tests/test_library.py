@@ -224,15 +224,11 @@ def test_title_match_explanation_names_title_and_keeps_deterministic_score(tmp_p
     assert "reserved placement" not in result.reason
 
 
-def test_title_match_explanation_names_title_and_keeps_deterministic_score(tmp_path) -> None:
+def test_short_asset_titles_do_not_match_inside_unrelated_query_tokens(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
-    candidate = asset("title", "Campaign Graphic", "neutral", [])
-    db.save_asset(candidate)
+    db.save_asset(asset("short", "art", "prefer", []))
 
-    result = LibraryRules(db, tmp_path / "library").explain("campaign graphic")
+    result = LibraryRules(db, tmp_path / "library").explain("smart photography event")
 
-    assert result.selected and result.selected.id == candidate.id
-    assert result.score == 20
-    assert result.matched_triggers == []
-    assert "matched title" in result.reason
-    assert "reserved placement" not in result.reason
+    assert result.selected is None
+    assert any(item["assetId"] == "short" and "No trigger" in item["reason"] for item in result.rejected)

@@ -170,7 +170,13 @@ class LibraryRules:
             phrases = [*asset.triggers, *asset.aliases]
             exact = [phrase for phrase in phrases if normalize(phrase) and normalize(phrase) in query]
             tag_hits = [tag for tag in asset.tags if normalize(tag) in query.split()]
-            title_hit = normalize(asset.title) in query and bool(normalize(asset.title))
+            title_norm = normalize(asset.title)
+            # Single-token titles must match a whole query token. Substring checks
+            # let very short titles such as "art" match inside unrelated words ("smart").
+            if title_norm and " " in title_norm:
+                title_hit = title_norm in query
+            else:
+                title_hit = bool(title_norm) and title_norm in query.split()
             score = len(exact) * 45 + len(tag_hits) * 12 + (20 if title_hit else 0)
             if score > 0:
                 score += {"required": 35, "prefer": 18, "neutral": 0}.get(asset.policy, 0)
