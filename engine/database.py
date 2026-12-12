@@ -1354,7 +1354,17 @@ class Database:
     def cache_get(self, key: str) -> dict[str, Any] | None:
         with self._connect() as db:
             row = db.execute("SELECT payload FROM analysis_cache WHERE cache_key=?", (key,)).fetchone()
-        return json.loads(row["payload"]) if row else None
+            if not row:
+                return None
+            try:
+                payload = json.loads(row["payload"])
+            except (TypeError, ValueError):
+                payload = None
+            if not isinstance(payload, dict):
+                # Match the payload too: another worker may have just replaced this row.
+                db.execute("DELETE FROM analysis_cache WHERE cache_key=? AND payload=?", (key, row["payload"]))
+                return None
+            return payload
 
     def cache_put(self, key: str, created_at: str, payload: dict[str, Any]) -> None:
         with self._connect() as db:
