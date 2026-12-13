@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronsLeft, ChevronsRight, CircleHelp, BriefcaseBusiness, Film, FolderKanban, Library, LoaderCircle, Scissors, Settings, SlidersHorizontal } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, CircleHelp, BriefcaseBusiness, Download, Film, FolderKanban, Library, LoaderCircle, Scissors, Settings, SlidersHorizontal } from "lucide-react";
 import { getHealth, listJobs, listProfiles, listProjects, readableError } from "./api";
+import { DownloaderView } from "./components/downloader-view";
 import { JobsView } from "./components/jobs-view";
 import { LibraryView } from "./components/library-view";
 import { ProjectsView } from "./components/projects-view";
@@ -19,7 +20,7 @@ import { revealApp, revealWhenReady } from "./startup";
 import type { Health, Job, Project, ProviderProfile } from "./types";
 import { isOllamaOn, isOpenRouterOn } from "./types";
 
-type Page = "projects" | "library" | "workspace" | "shorts-editor" | "jobs" | "settings";
+type Page = "projects" | "library" | "workspace" | "shorts-editor" | "downloader" | "jobs" | "settings";
 
 /**
  * Liveness cadence. The poll is self-scheduling, so this is the gap *after* a
@@ -40,6 +41,7 @@ const nav: { id: Page; label: string; name: string; icon: typeof Film }[] = [
   { id: "library", label: "Library", name: "Library", icon: Library },
   { id: "workspace", label: "Workspace", name: "Workspace", icon: SlidersHorizontal },
   { id: "shorts-editor", label: "Editor", name: "Shorts Editor", icon: Scissors },
+  { id: "downloader", label: "Downloader", name: "Downloader", icon: Download },
   { id: "jobs", label: "Jobs", name: "Jobs", icon: BriefcaseBusiness },
   { id: "settings", label: "Settings", name: "Settings", icon: Settings },
 ];
@@ -295,7 +297,7 @@ export function App() {
   if (iosViewer) return <Suspense fallback={null}><MobileApp /></Suspense>;
 
   return <div className="app-shell" data-rail={railCollapsed ? "collapsed" : "expanded"}>
-    {/* First tab stop: lets keyboard users bypass the seven rail destinations
+    {/* First tab stop: lets keyboard users bypass the eight rail destinations
         that otherwise precede page content on every screen. */}
     <a
       className="skip-link"
@@ -369,7 +371,8 @@ export function App() {
         {page === "library" && <LibraryView selectedAssetId={selectedLibraryAssetId} />}
         {page === "workspace" && <WorkspaceView key={`${workspaceProject?.id || "none"}:${workspaceProject?.latestJobId || "none"}`} project={workspaceProject} providersLoaded={profilesLoaded} hasSelectedProvider={hasSelectedProvider || Boolean(profiles.find((profile) => profile.selected && isOllamaOn(profile))?.ollamaUrl)} onConfigureProviders={openProviders} onProjectUpdated={refresh} onGoProjects={() => setPage("projects")} />}
         {page === "shorts-editor" && <ShortsEditorView onJobCreated={refresh} />}
-        {page === "jobs" && <JobsView jobs={jobs} onRefresh={runJobs} onOpenProject={openProject} />}
+        {page === "downloader" && <DownloaderView />}
+        {page === "jobs" && <JobsView jobs={jobs} onRefresh={runJobs} onOpenProject={openProject} onOpenDownloader={() => setPage("downloader")} />}
         {page === "settings" && <SettingsView health={health} onHealthRefresh={refresh} onProfilesChanged={setProfiles} onSkipSetup={() => setPage("projects")} />}
       </main>
     </div>

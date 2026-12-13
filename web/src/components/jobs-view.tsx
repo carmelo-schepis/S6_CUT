@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { editorialStyleLabel } from "../editorial-styles";
 import { BriefcaseBusiness, ExternalLink, Pause, Play, RefreshCw } from "lucide-react";
-import { controlJob, readableError } from "../api";
-import type { Job } from "../types";
+import { controlJob, listVideoOnlyDownloads, readableError } from "../api";
+import type { Job, VideoDownloadTask } from "../types";
+import { usePoll } from "../use-poll";
+import { Thumb, isLive } from "./downloader-view";
+import { DownloadProgressBar } from "./video-only-download";
 import { Button, EmptyState, PageHeader, Progress, StatusBadge, formatAge } from "./common";
 import { downloadFacts, groupWarnings, jobFacts } from "../status-format";
 
@@ -31,7 +34,48 @@ export function groupByDay(jobs: Job[], now = new Date()): [string, Job[]][] {
   return [...groups];
 }
 
-export function JobsView({ onOpenProject, jobs, onRefresh }: { onOpenProject: (id: string, jobId: string) => void; jobs: Job[]; onRefresh: () => Promise<void> }) {
+const DOWNLOAD_LIMIT = 5;
+
+/** Video downloads run in their own engine queue, so they are read here and shown above project jobs. */
+function recentDownloads(list: VideoDownloadTask[], now: number) {
+  const seen = new Set<string>();
+  return list.filter((task) => {
+    if (seen.has(task.url)) return false;
+    seen.add(task.url);
+    return isLive(task) || now - (Date.parse(task.updatedAt) || 0) < 86_400_000;
+  }).slice(0, DOWNLOAD_LIMIT);
+}
+
+/** Video downloads run in their own engine queue, so they are read here and shown above project jobs. */
+function useRecentDownloads() {
+  const [tasks, setTasks] = useState<VideoDownloadTask[]>([]);
+  const load = useCallback(async () => {
+    try { setTasks(recentDownloads(await listVideoOnlyDownloads(), Date.now())); } catch { /* The Downloader page reports list errors; Jobs keeps the last rows. */ }
+  }, []);
+  usePoll(load, tasks.some(isLive) ? 1_200 : 15_000);
+  return tasks;
+}
+
+function DownloadJobs({ tasks, onOpen }: { tasks: VideoDownloadTask[]; onOpen: () => void }) {
+  return <section className="jobs-day jobs-downloads" aria-label="Downloads"><h2 className="jobs-day-heading">Downloads</h2><div className="jobs-list">
+    {tasks.map((task) => {
+      const title = task.title || task.url;
+      return <article className="job-card download-job" key={task.id} data-download-id={task.id}>
+        <Thumb src={task.thumbnailUrl} className="job-thumb" />
+        <div className="job-main">
+          <div><strong title={title}>{title}</strong>{!isLive(task) && <StatusBadge state={task.state} />}</div>
+          {isLive(task)
+            ? <DownloadProgressBar task={task} ariaLabel={`Download progress: ${title}`} />
+            : <p>Video download · {formatAge(task.updatedAt)}</p>}
+        </div>
+        <div className="job-actions"><Button aria-label={`Open in Downloader: ${title}`} onClick={onOpen}><ExternalLink size={14} /> Open</Button></div>
+      </article>;
+    })}
+  </div></section>;
+}
+
+export function JobsView({ onOpenProject, onOpenDownloader, jobs, onRefresh }: { onOpenProject: (id: string, jobId: string) => void; onOpenDownloader?: () => void; jobs: Job[]; onRefresh: () => Promise<void> }) {
+  const downloads = useRecentDownloads();
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   // Jobs are shell state. Keeping the refresh here would create a second
@@ -40,6 +84,7 @@ export function JobsView({ onOpenProject, jobs, onRefresh }: { onOpenProject: (i
   const action = async (job: Job, next: "pause" | "resume" | "retry-failed" | "retry-import") => { try { await controlJob(job.id, next); load(); } catch (cause) { setError(readableError(cause)); } };
   return <div className="page jobs-page"><PageHeader title="Jobs & recovery" actions={<><span className="section-count">{jobs.length} total</span><Button onClick={load}><RefreshCw size={14} /> Refresh</Button></>} />
     {error && <p className="form-error" role="alert">{error}</p>}
+    {downloads.length > 0 && <DownloadJobs tasks={downloads} onOpen={() => onOpenDownloader?.()} />}
     {jobs.length ? <>{groupByDay(showAll ? jobs : jobs.slice(0, JOB_LIMIT)).map(([day, dayJobs]) => <section className="jobs-day" key={day} aria-label={day}><h2 className="jobs-day-heading">{day}</h2><div className="jobs-list">{dayJobs.map((job) => <article className="job-card" key={job.id} data-job-id={job.id} data-project-id={job.projectId}>{job.mode !== "clip" && <div className="job-mode">Legacy</div>}<div className="job-main">{(() => {
         const ready = job.clips.filter((clip) => clip.state === "complete").length;
         const download = job.downloadProgress ? downloadFacts(job.downloadProgress) : null;

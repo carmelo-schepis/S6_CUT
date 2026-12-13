@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { createVideoOnlyDownload, getVideoOnlyDownload, readableError } from "../api";
 import type { VideoDownloadTask } from "../types";
-import { Button } from "./common";
+import { Button, formatBytes } from "./common";
 
 const STORAGE_KEY = "s6-cut.video-download-only-task";
 
-function youtubeId(value: string) {
+export function youtubeId(value: string) {
   try {
     const parsed = new URL(value.trim());
     const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
@@ -17,6 +17,25 @@ function youtubeId(value: string) {
   } catch {
     return null;
   }
+}
+
+/** Bytes only move while downloading; every other live phase has no honest percentage. */
+export function DownloadProgressBar({ task, ariaLabel = "YouTube download progress" }: { task: VideoDownloadTask | null; ariaLabel?: string }) {
+  const downloading = task?.phase === "downloading";
+  const percent = downloading && task.percent != null ? Math.floor(task.percent) : null;
+  const label = downloading ? "Downloading" : task?.message || "Starting download";
+  const received = downloading && task.downloadedBytes > 0
+    ? `${formatBytes(task.downloadedBytes)}${task.totalBytes ? ` of ${formatBytes(task.totalBytes)}` : ""}` : null;
+  return <div className="video-only-progress">
+    <div className="video-only-progress-facts">
+      <span role="status">{label}</span>
+      {received && <small>{received}</small>}
+      {percent != null && <b>{percent}%</b>}
+    </div>
+    <div className={`video-only-progress-track${percent == null ? " indeterminate" : ""}`} role="progressbar" aria-label={ariaLabel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined} aria-valuetext={percent == null ? label : undefined}>
+      <span style={percent == null ? undefined : { width: `${percent}%` }} />
+    </div>
+  </div>;
 }
 
 export function VideoOnlyDownload({ url }: { url: string }) {
@@ -146,6 +165,7 @@ export function VideoOnlyDownload({ url }: { url: string }) {
     <Button type="button" variant="secondary" disabled={!url.trim() || Boolean(pending)} onClick={() => void start()}>
       <Download size={15} /> {pending ? "Downloading…" : "Download video"}
     </Button>
+    {pending && !restoringTask && <DownloadProgressBar task={currentTask} />}
     {shortError && <p className="form-error" role="alert">{shortError}</p>}
     <a ref={downloadLink} href={currentTask?.downloadUrl || undefined} download={currentTask?.filename || undefined} hidden aria-hidden="true" tabIndex={-1} />
   </div>;
