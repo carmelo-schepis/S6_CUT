@@ -273,7 +273,7 @@ test.describe("Library empty states", () => {
 });
 
 test.describe("page structure", () => {
-  const screens = ["Projects", "Library", "Workspace", "Shorts Editor", "Jobs", "Settings"];
+  const screens = ["Projects", "Library", "Workspace", "Shorts Editor", "Downloader", "Jobs", "Settings"];
 
   test("every screen has one top-level main, one h1, and named complementary landmarks", async ({ page }) => {
     test.setTimeout(120_000);
@@ -356,7 +356,7 @@ test.describe("responsive controls", () => {
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await expect(page.locator(".engine-startup")).toHaveCount(0);
 
-      for (const screen of ["Projects", "Library", "Workspace", "Shorts Editor", "Jobs", "Settings"]) {
+      for (const screen of ["Projects", "Library", "Workspace", "Shorts Editor", "Downloader", "Jobs", "Settings"]) {
         await page.getByRole("button", { name: screen, exact: true }).click();
         await page.waitForTimeout(700);
         const undersized = await page.evaluate(() => {

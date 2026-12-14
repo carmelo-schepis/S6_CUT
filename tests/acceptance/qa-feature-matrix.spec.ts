@@ -34,7 +34,7 @@ test.describe("§6.1 application shell", () => {
 
   test("every rail destination navigates and tracks aria-current", async ({ page }) => {
     await boot(page);
-    for (const name of ["Projects", "Library", "Workspace", "Shorts Editor", "Jobs", "Settings"]) {
+    for (const name of ["Projects", "Library", "Workspace", "Shorts Editor", "Downloader", "Jobs", "Settings"]) {
       const button = page.getByRole("button", { name, exact: true }).first();
       await button.click();
       await page.waitForTimeout(1_200);

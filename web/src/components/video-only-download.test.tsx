@@ -120,4 +120,32 @@ describe("video-only download action", () => {
     await waitFor(() => expect(createVideoOnlyDownload).toHaveBeenCalledWith(firstUrl));
     expect(createVideoOnlyDownload).toHaveBeenCalledTimes(1);
   });
+
+  it("shows real progress while downloading and an indeterminate bar otherwise", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(createVideoOnlyDownload).mockResolvedValue(task({ message: "Waiting to download" }));
+      vi.mocked(getVideoOnlyDownload)
+        .mockResolvedValueOnce(task({ state: "active", phase: "downloading", downloadedBytes: 50 * 1024 * 1024, totalBytes: 200 * 1024 * 1024, percent: 25 }))
+        .mockResolvedValueOnce(task({ state: "active", phase: "preparing", message: "Preparing MP4" }))
+        .mockResolvedValueOnce(task({ state: "failed", phase: "failed", error: "Stopped" }));
+      render(<VideoOnlyDownload url={firstUrl} />);
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Download video" })); });
+      const bar = screen.getByRole("progressbar", { name: "YouTube download progress" });
+      expect(bar).not.toHaveAttribute("aria-valuenow");
+      expect(screen.getByRole("status")).toHaveTextContent("Waiting to download");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+      expect(bar).toHaveAttribute("aria-valuenow", "25");
+      expect(screen.getByText("50.0 MB of 200.0 MB")).toBeInTheDocument();
+      expect(screen.getByText("25%")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+      expect(bar).not.toHaveAttribute("aria-valuenow");
+      expect(screen.getByRole("status")).toHaveTextContent("Preparing MP4");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
