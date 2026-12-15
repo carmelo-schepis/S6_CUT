@@ -183,6 +183,7 @@ Copy `.env.example` to `.env`. Important values:
 | `S6_MAX_OUTPUT_COUNT` | `30` | Maximum output count (1–60) |
 | `S6_MAX_UPLOAD_BYTES` | `20000000000` | Streamed source-size ceiling |
 | `S6_MAX_SOURCE_SECONDS` | `14400` | Four-hour duration ceiling |
+| `S6_MAX_LONG_SOURCE_SECONDS` | `28800` | Eight-hour duration ceiling for long-form sources |
 | `S6_JOB_RETENTION_DAYS` | `30` | Operator retention target |
 | `S6_MAX_RETAINED_JOBS` | `100` | Maximum number of retained jobs (minimum 5) |
 | `S6_MEDIA_URL_TTL_SECONDS` | `900` | Signed media/download-link lifetime |
