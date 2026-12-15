@@ -3145,8 +3145,16 @@ class JobManager:
                 if len(job.clips) != 1:
                     raise MediaError("A source trim can only be applied to its single editor clip")
                 job.clips[0] = job.clips[0].model_copy(update={"start": requested_start, "end": resolved_end, "duration": resolved_end - requested_start})
-            elif any(clip.start < 0 or clip.end <= clip.start or clip.end > float(metadata["duration"]) for clip in job.clips):
-                raise MediaError("A persisted fast-cut window falls outside the validated source timeline")
+            else:
+                source_duration = float(metadata["duration"])
+                for clip in job.clips:
+                    start, end = float(clip.start), float(clip.end)
+                    if not math.isfinite(start) or not math.isfinite(end):
+                        raise MediaError(
+                            f"Clip {clip.index} has a non-finite saved boundary; retry planning before rendering"
+                        )
+                    if start < 0 or end <= start or end > source_duration:
+                        raise MediaError("A persisted fast-cut window falls outside the validated source timeline")
             job.total_items = len(job.clips)
             self._save(job, private)
         if not job.clips:
