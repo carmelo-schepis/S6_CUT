@@ -16,7 +16,7 @@ from engine.database import Database
 from engine.jobs import JobManager, RetiredScriptJobError, SwitchFastError, job_processing_mode
 from engine.library import LibraryRules
 from engine.media import MediaError
-from engine.models import Job, ProfileInput, Project
+from engine.models import Clip, Job, ProfileInput, Project
 from engine.providers import ProfileService
 from engine.security import SecretVault
 
@@ -132,6 +132,33 @@ def test_fast_renderer_receives_style_without_caption_words(monkeypatch: pytest.
     assert len(rendered) == 2
     assert all(call == {"style": "hype", "words": [], "subtitles_enabled": False, "centered_partial_fill": True} for call in rendered)
     assert test_db.get_job(job.id).state == "complete"
+
+
+@pytest.mark.parametrize("bad_window", [(float("nan"), 10.0), (0.0, float("inf"))])
+def test_fast_recovery_rejects_non_finite_persisted_windows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad_window: tuple[float, float],
+) -> None:
+    """Recovered fast jobs must not feed NaN/Infinite windows into FFmpeg."""
+    test_db, test_manager = _cluster(tmp_path)
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"fake-video")
+    _clip_job(test_db, "fast-nonfinite", "fast-nonfinite-proj", mode="fast", source=source)
+    job = test_db.get_job("fast-nonfinite")
+    assert job is not None
+    start, end = bad_window
+    clip = Clip(id="saved", index=1, state="queued", start=40.0, end=70.0, duration=30.0, opening_line="saved")
+    object.__setattr__(clip, "start", start)
+    object.__setattr__(clip, "end", end)
+    job.clips = [clip]
+    private = test_db.get_job_private(job.id)
+    private["source_metadata"] = {
+        "duration": 100.0, "width": 1080, "height": 1920, "video_codec": "h264", "audio": False, "audio_codec": None,
+    }
+    monkeypatch.setattr(test_manager, "_source", lambda *_args, **_kwargs: source)
+    monkeypatch.setattr(test_manager, "_cooperate", lambda *_args, **_kwargs: True)
+
+    with pytest.raises(MediaError, match="non-finite saved boundary"):
+        test_manager._process_clip_fast(job, private)
 
 
 def test_fast_pipeline_skips_smart_components(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
