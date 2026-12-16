@@ -257,6 +257,22 @@ def test_source_preview_helpers_normalise_titles_and_never_raise_on_bad_images()
     assert source_preview.ensure_preview(tmp_path / "missing", tmp_path / "other.jpg", settings.ffmpeg) is False
 
 
+def test_failed_preview_cache_prunes_removed_workspaces(tmp_path) -> None:
+    """Pruned download/job workspaces must not retain one failure entry per preview path."""
+    source_preview._failed.clear()
+    try:
+        for index in range(600):
+            source_preview._failed[f"/removed/workspaces/{index}/preview.jpg"] = (1, 2)
+        active_preview = tmp_path / "active" / "preview.jpg"
+        active_preview.parent.mkdir(parents=True)
+        source_preview._failed[str(active_preview)] = (9, 9)
+        source_preview.ensure_preview(tmp_path / "missing-source", active_preview, "ffmpeg")
+        assert len(source_preview._failed) == 1
+        assert str(active_preview) in source_preview._failed
+    finally:
+        source_preview._failed.clear()
+
+
 def test_ensure_preview_rejects_soi_only_jpeg(tmp_path, monkeypatch):
     """ffmpeg must not publish a preview that is only a JPEG start-of-image marker."""
     source_dir = tmp_path / "source"

@@ -28,6 +28,22 @@ _MIN_PREVIEW_BYTES = 128
 # A raw still that ffmpeg could not read is retried only after it changes, so a
 # corrupt thumbnail never makes every status poll spawn another ffmpeg.
 _failed: dict[str, tuple[int, int]] = {}
+# Status polling retries failed encodes, but pruned job/download workspaces must
+# not leave one cache entry per preview path in a long-lived engine process.
+_FAILED_PREVIEW_ENTRY_CAP = 512
+
+
+def _prune_stale_failed_preview_entries() -> None:
+    """Drop failure fingerprints whose preview workspace directory is already gone."""
+    stale = [key for key in _failed if not Path(key).parent.is_dir()]
+    for key in stale:
+        _failed.pop(key, None)
+
+
+def _maybe_prune_failed_preview_cache() -> None:
+    if len(_failed) < 64:
+        return
+    _prune_stale_failed_preview_entries()
 
 
 def read_info_title(source_dir: Path) -> str | None:
@@ -98,6 +114,7 @@ def ensure_preview(source_dir: Path, preview: Path, ffmpeg: str) -> bool:
 
     Returns whether a preview exists afterwards. Cheap when it already does.
     """
+    _maybe_prune_failed_preview_cache()
     if has_preview(preview):
         return True
     raw = _raw_still(source_dir) if source_dir.is_dir() else None
