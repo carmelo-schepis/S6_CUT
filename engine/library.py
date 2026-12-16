@@ -44,6 +44,16 @@ def normalize(value: str) -> str:
     return " ".join(TOKEN_RE.findall(value.casefold()))
 
 
+def _normalized_phrase_in_query(phrase: str, query: str) -> bool:
+    """Match multi-word phrases as substrings; single tokens as whole query words."""
+    normalized = normalize(phrase)
+    if not normalized:
+        return False
+    if " " in normalized:
+        return normalized in query
+    return normalized in query.split()
+
+
 def _normalized_tag_in_query(tag: str, query: str) -> bool:
     """Match tags, including multi-word ones, only on whole query words."""
     normalized = normalize(tag)
@@ -183,7 +193,7 @@ class LibraryRules:
             if active_until and on_date > active_until:
                 rejected.append({"assetId": asset.id, "title": asset.title, "reason": "Active date range has ended"})
                 continue
-            negatives = [item for item in asset.negative_triggers if normalize(item) in query]
+            negatives = [item for item in asset.negative_triggers if _normalized_phrase_in_query(item, query)]
             if negatives:
                 rejected.append({"assetId": asset.id, "title": asset.title, "reason": f"Negative trigger matched: {negatives[0]}"})
                 continue
