@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShortsJob, createShortsSourceJob, listAssets, listJobs } from "../api";
 import type { Job, LibraryAsset } from "../types";
@@ -273,6 +273,10 @@ describe("ShortsEditorView", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /Library/ }));
     fireEvent.change(await screen.findByLabelText("Library video"), { target: { value: asset.id } });
     await screen.findByRole("heading", { level: 2, name: asset.title });
+    const timeline = screen.getByRole("region", { name: "Timeline" });
+    expect(within(timeline).getByRole("group", { name: "Video" })).toBeInTheDocument();
+    expect(within(timeline).getByRole("group", { name: "Audio" })).toBeInTheDocument();
+    expect(within(timeline).queryByRole("row")).not.toBeInTheDocument();
     const aspect = await screen.findByLabelText("Aspect ratio");
     fireEvent.change(aspect, { target: { value: "1:1" } });
     expect(aspect).toHaveValue("1:1");
