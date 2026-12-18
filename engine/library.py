@@ -44,6 +44,16 @@ def normalize(value: str) -> str:
     return " ".join(TOKEN_RE.findall(value.casefold()))
 
 
+def _normalized_phrase_in_query(phrase: str, query: str) -> bool:
+    """Match multi-word phrases as substrings; single tokens as whole query words."""
+    normalized = normalize(phrase)
+    if not normalized:
+        return False
+    if " " in normalized:
+        return normalized in query
+    return normalized in query.split()
+
+
 def _normalized_tag_in_query(tag: str, query: str) -> bool:
     """Match tags, including multi-word ones, only on whole query words."""
     normalized = normalize(tag)
@@ -190,7 +200,7 @@ class LibraryRules:
             phrases = [*asset.triggers, *asset.aliases]
             exact = [phrase for phrase in phrases if normalize(phrase) and normalize(phrase) in query]
             tag_hits = [tag for tag in asset.tags if _normalized_tag_in_query(tag, query)]
-            title_hit = normalize(asset.title) in query and bool(normalize(asset.title))
+            title_hit = _normalized_phrase_in_query(asset.title, query)
             score = len(exact) * 45 + len(tag_hits) * 12 + (20 if title_hit else 0)
             if score > 0:
                 score += {"required": 35, "prefer": 18, "neutral": 0}.get(asset.policy, 0)
