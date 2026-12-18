@@ -137,13 +137,24 @@ SPEECH_PRESETS: dict[str, SpeechPreset] = {preset.id: preset for preset in (
 assert set(SPEECH_PRESETS) == set(CAPTION_PRESET_IDS) - {DEFAULT_CAPTION_PRESET}
 
 
+def _matches_presentation_version(value: object) -> bool:
+    """Private job JSON may store version as a JSON float (1.0) or string ('1')."""
+    if isinstance(value, bool):
+        return False
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return parsed == EDITING_PRESENTATION_VERSION
+
+
 def normalize_editing_presentation(value: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """Saved/private mapping -> render-ready snake_case dict, or None when unset or unrecognised.
 
     Unknown ids from a newer build degrade to the matching default rather than
     raising: losing a render is worse than losing one treatment.
     """
-    if not isinstance(value, Mapping) or value.get("version") != EDITING_PRESENTATION_VERSION:
+    if not isinstance(value, Mapping) or not _matches_presentation_version(value.get("version")):
         return None
 
     def pick(name: str, allowed: Iterable[str], default: str) -> str:
