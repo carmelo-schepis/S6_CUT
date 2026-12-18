@@ -10,7 +10,10 @@ const candidates = configured
     : [`${root}/.venv/bin/python`, "python3", "python"];
 
 for (const python of candidates) {
-  const result = spawnSync(python, ["-m", "pytest", "engine/tests", "-q"], { stdio: "inherit" });
+  const environment = { ...process.env };
+  delete environment.PYTHONPATH;
+  delete environment.PYTHONHOME;
+  const result = spawnSync(python, ["-m", "pytest", "engine/tests", "-q"], { stdio: "inherit", env: environment });
   if (result.error?.code === "ENOENT") continue;
   process.exit(result.status ?? 1);
 }
