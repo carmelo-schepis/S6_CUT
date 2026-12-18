@@ -121,18 +121,23 @@ async def _extract(source: Path, target: Path, duration: float | None, ffmpeg: s
         temp.unlink(missing_ok=True)
 
 
+def _drop_flight(relative: str, task: asyncio.Task[Path]) -> None:
+    if _flights.get(relative) is task:
+        _flights.pop(relative, None)
+
+
 async def get_thumbnail(data_path: Path, blob_id: str, source_relative: str, duration: float | None, ffmpeg: str) -> Path:
     relative = thumbnail_relative(blob_id)
     target = confined(data_path, *relative.split("/"))
     if target.is_file() and target.stat().st_size >= 4 and _is_jpeg(target):
         return target
     task = _flights.get(relative)
+    if task is not None and task.done():
+        _drop_flight(relative, task)
+        task = None
     if task is None:
         source = confined(data_path, *source_relative.split("/"))
         task = asyncio.create_task(_extract(source, target, duration, ffmpeg))
         _flights[relative] = task
-    try:
-        return await task
-    finally:
-        if task.done() and _flights.get(relative) is task:
-            _flights.pop(relative, None)
+        task.add_done_callback(lambda _completed: _drop_flight(relative, task))
+    return await task
