@@ -740,7 +740,16 @@ class Database:
             if row:
                 existing = self._asset_from_row(row)
                 if existing.blob_id != asset.blob_id:
-                    db.execute("DELETE FROM media_blob_refs WHERE ref_type='asset' AND ref_id=?", (existing.id,))
+                    old_refs = [("asset", existing.id)]
+                    if existing.origin == "project-source":
+                        old_refs.extend((("project-source", str(existing.source_project_id)), ("job-source", str(existing.source_job_id))))
+                    elif existing.origin in {"generated-clip", "script-output"}:
+                        old_refs.append(("clip-output", str(existing.source_clip_id)))
+                    for ref_type, ref_id in old_refs:
+                        db.execute(
+                            "DELETE FROM media_blob_refs WHERE blob_id=? AND ref_type=? AND ref_id=?",
+                            (existing.blob_id, ref_type, ref_id),
+                        )
                 asset = asset.model_copy(update={
                     "id": existing.id, "created_at": existing.created_at,
                     "title": existing.title, "description": existing.description,
