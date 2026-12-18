@@ -924,3 +924,23 @@ def test_overlay_inputs_reject_unsupported_extension(tmp_path: Path) -> None:
         _overlay_inputs(command, [(tmp_path / "playlist.m3u8", 0.0, 2.0)])
 
 
+def test_creation_rate_limit_prunes_expired_client_buckets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Many distinct clients that stopped creating projects must not be tracked forever."""
+    from collections import deque
+    from types import SimpleNamespace
+    from engine import app as app_module
+
+    app_module.creation_times.clear()
+    now = 10_000.0
+    monkeypatch.setattr(app_module, "_CREATION_RATE_TRACKED_CLIENT_CAP", 32)
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: now)
+    for index in range(40):
+        app_module.creation_times[f"idle-{index}"] = deque([now - 120.0])
+
+    request = SimpleNamespace(client=SimpleNamespace(host="active-client"))
+    app_module._rate_limit(request)
+
+    assert set(app_module.creation_times) == {"active-client"}
+    assert len(app_module.creation_times["active-client"]) == 1
+
+

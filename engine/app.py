@@ -92,6 +92,8 @@ manager = JobManager(db, rules, profiles, settings)
 title_backfill = TitleBackfill(db, profiles, lambda job, private: manager._save(job, private))
 video_downloads = VideoDownloadManager(settings, signer)
 creation_times: defaultdict[str, deque[float]] = defaultdict(deque)
+# Idle creation-rate clients are pruned in bulk once tracking grows past this cap.
+_CREATION_RATE_TRACKED_CLIENT_CAP = 1024
 
 
 install_uvicorn_access_log_redaction()
@@ -139,15 +141,34 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
     return await request_validation_exception_handler(request, exc)
 
 
+def _prune_idle_creation_clients(now: float) -> None:
+    """Drop expired per-client creation buckets so distinct IPs cannot grow memory without bound."""
+    if len(creation_times) < _CREATION_RATE_TRACKED_CLIENT_CAP:
+        return
+    for key, bucket in list(creation_times.items()):
+        while bucket and bucket[0] < now - 60:
+            bucket.popleft()
+        if not bucket:
+            creation_times.pop(key, None)
+
+
 def _rate_limit(request: Request) -> None:
     client = request.client.host if request.client else "unknown"
     now = time.monotonic()
-    bucket = creation_times[client]
-    while bucket and bucket[0] < now - 60:
-        bucket.popleft()
+    _prune_idle_creation_clients(now)
+    bucket = creation_times.get(client)
+    if bucket is not None:
+        while bucket and bucket[0] < now - 60:
+            bucket.popleft()
+        if not bucket:
+            creation_times.pop(client, None)
+            bucket = None
+    if bucket is None:
+        bucket = deque()
     if len(bucket) >= 10:
         raise HTTPException(429, "Too many project creations. Wait one minute and try again.")
     bucket.append(now)
+    creation_times[client] = bucket
 
 
 def resolve_processing_mode(requested: Literal["fast", "smart", "auto"], smart_available: bool) -> ProcessingMode:
