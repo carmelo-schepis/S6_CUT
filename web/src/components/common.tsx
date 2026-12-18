@@ -41,7 +41,7 @@ export function EmptyState({ icon, title, children, action, headingLevel = 2 }: 
 }
 
 export function Progress({ value, label, indeterminate = false }: { value: number; label: string; indeterminate?: boolean }) {
-  return <div className={`progress-wrap${indeterminate ? " indeterminate" : ""}`} aria-label={indeterminate ? `${label}: percentage unavailable` : `${label}: ${Math.round(value)}%`}>
+  return <div className={`progress-wrap${indeterminate ? " indeterminate" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={indeterminate ? undefined : Math.round(Math.max(0, Math.min(100, value)))} aria-valuetext={indeterminate ? `${label}: percentage unavailable` : undefined}>
     <div className="progress-track"><span style={indeterminate ? undefined : { width: `${Math.max(0, Math.min(100, value))}%` }} /></div>
     <span>{indeterminate ? "—" : `${Math.round(value)}%`}</span>
   </div>;
