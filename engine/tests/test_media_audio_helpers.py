@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,16 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("S6_DATA_PATH", str(tmp_path / "data"))
     value = Settings.from_env()
     return Settings(**{**value.__dict__, "ffmpeg": "sentinel-ffmpeg", "ffprobe": "sentinel-ffprobe", "ytdlp": "sentinel-ytdlp"})
+
+
+def test_run_with_cancellation_drains_large_child_output():
+    result = media.run(
+        [sys.executable, "-c", "import sys; sys.stdout.write('x' * 200000); sys.stderr.write('y' * 200000)"],
+        timeout=3,
+        cancellation_callback=lambda: False,
+    )
+    assert len(result.stdout) == 200000
+    assert len(result.stderr) == 200000
 
 
 def test_validate_audio_track_decodes_full_file_and_forwards_cancellation(settings, tmp_path, monkeypatch):
