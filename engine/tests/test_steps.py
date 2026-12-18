@@ -87,6 +87,16 @@ def _cluster(tmp_path: Path) -> tuple[Database, JobManager]:
     return test_db, test_manager
 
 
+def test_enqueue_ignores_job_already_assigned_to_worker(tmp_path: Path) -> None:
+    _, manager = _cluster(tmp_path)
+    manager._running_ids.add("already-running")
+
+    asyncio.run(manager.enqueue("already-running"))
+
+    assert manager.queue.empty()
+    assert manager.queue_position("already-running") is None
+
+
 def _project(db_: Database, project_id: str, mode: str = "clip", count: int = 3) -> None:
     project = Project(
         id=project_id, name=project_id, mode=mode, style="educational",
