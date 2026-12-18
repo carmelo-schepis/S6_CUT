@@ -297,6 +297,25 @@ describe("ShortsEditorView", () => {
     expect(aspect).toHaveValue("16:9"); // native text editing keeps the shortcut
   });
 
+  it("supports arrow-key navigation and linked panel semantics in editor tool tabs", async () => {
+    vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);
+    render(<ShortsEditorView onJobCreated={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Library/ }));
+    fireEvent.change(await screen.findByLabelText("Library video"), { target: { value: asset.id } });
+    await screen.findByRole("heading", { level: 2, name: asset.title });
+
+    const media = screen.getByRole("tab", { name: "Media" });
+    const filters = screen.getByRole("tab", { name: "Filters" });
+    expect(media).toHaveAttribute("aria-controls", "shorts-tool-panel");
+    expect(screen.getByRole("tabpanel", { name: "Media" })).toHaveAttribute("aria-labelledby", "shorts-tool-media-tab");
+    expect(filters).toHaveAttribute("tabindex", "-1");
+    fireEvent.keyDown(media, { key: "ArrowRight" });
+    expect(filters).toHaveFocus();
+    expect(filters).toHaveAttribute("aria-selected", "true");
+    expect(filters).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("tabpanel", { name: "Filters" })).toHaveAttribute("aria-labelledby", "shorts-tool-filters-tab");
+  });
+
   it("commits a canceled text drag as one grouped undo action", async () => {
     vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);
     render(<ShortsEditorView onJobCreated={vi.fn()} />);
