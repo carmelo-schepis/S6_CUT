@@ -64,8 +64,13 @@ export function isShortsEditorDraft(value: unknown): value is ShortsEditorDraft 
   const source = value.source;
   const validSource = source.mode === "library" ? typeof source.assetId === "string" && Boolean(source.assetId)
     : source.mode === "url" ? typeof source.url === "string" && Boolean(source.url)
-      : source.mode === "file" && typeof source.name === "string" && typeof source.size === "number" && typeof source.lastModified === "number" && typeof source.type === "string";
-  const validSnapshot = (snapshot: unknown) => isRecord(snapshot) && isRecord(snapshot.edit) && typeof snapshot.edit.start === "number" && typeof snapshot.edit.subtitles === "boolean" && typeof snapshot.edit.aspect === "string" && Array.isArray(snapshot.overlays);
+      : source.mode === "file" && typeof source.name === "string" && Number.isFinite(source.size) && Number.isFinite(source.lastModified) && typeof source.type === "string";
+  const validSnapshot = (snapshot: unknown) => isRecord(snapshot) && isRecord(snapshot.edit)
+    && Number.isFinite(snapshot.edit.start) && (snapshot.edit.end === undefined || Number.isFinite(snapshot.edit.end))
+    && typeof snapshot.edit.subtitles === "boolean" && ["9:16", "16:9", "1:1", "4:5"].includes(String(snapshot.edit.aspect))
+    && Array.isArray(snapshot.overlays) && snapshot.overlays.every((overlay) => isRecord(overlay)
+      && typeof overlay.id === "string" && typeof overlay.text === "string" && typeof overlay.color === "string"
+      && [overlay.size, overlay.x, overlay.y, overlay.start, overlay.duration].every(Number.isFinite));
   return validSource && validSnapshot(value.snapshot) && validSnapshot(value.savedBaseline);
 }
 
