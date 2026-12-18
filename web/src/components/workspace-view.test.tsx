@@ -115,6 +115,12 @@ describe("WorkspaceView – page structure", () => {
     expect(names).toEqual(["Source material", "Clip inspector"]);
   });
 
+  it("exposes workspace progress with a named progressbar and its current value", async () => {
+    mockGetJob.mockResolvedValue(freshSmartJob);
+    renderView();
+    expect(await screen.findByRole("progressbar", { name: "Planning with provider" })).toHaveAttribute("aria-valuenow", "15");
+  });
+
   it("does not offer the provider callout before /profiles has answered", () => {
     const { rerender } = renderView({ hasSelectedProvider: false, providersLoaded: false });
     expect(screen.queryByText(/Add optional AI providers/i)).not.toBeInTheDocument();
