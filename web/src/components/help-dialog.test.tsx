@@ -91,4 +91,21 @@ describe("HelpDialog", () => {
     expect(opener).toHaveFocus();
     expect(document.body.style.overflow).toBe("");
   });
+
+  it("returns focus to the dialog when Tab starts from outside it", () => {
+    const opener = document.createElement("button");
+    opener.setAttribute("aria-label", "Open S6 Cut Help");
+    document.body.append(opener);
+    opener.focus();
+    render(<HelpDialog open onClose={close} />);
+
+    opener.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Close S6 Cut Help" })).toHaveFocus();
+
+    opener.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    const focusables = screen.getByRole("dialog").querySelectorAll<HTMLElement>("button, a[href]");
+    expect(focusables[focusables.length - 1]).toHaveFocus();
+  });
 });
