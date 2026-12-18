@@ -238,6 +238,27 @@ def _coerce_progress_percent(value: float | None) -> float | None:
     return max(0.0, min(100.0, value))
 
 
+def _private_clip_count(value: object, fallback: int) -> int:
+    """Parse ``count`` from private job JSON without raising on corrupt numbers.
+
+    Checkpoints may store whole-number counts as floats; NaN and infinity must
+    never take down planning or recovery with ``int()`` conversion errors.
+    """
+    parsed = _persisted_batch_target(value)
+    if parsed is not None and parsed >= 1:
+        return parsed
+    safe_fallback = _persisted_batch_target(fallback)
+    return safe_fallback if safe_fallback is not None and safe_fallback >= 1 else 1
+
+
+def _requested_clip_count(private: dict[str, Any], fallback: int) -> int:
+    """Resolve the clip target from private JSON, honoring a persisted effective target."""
+    target = _persisted_batch_target(private.get("effective_target"))
+    if target is not None and target >= 1:
+        return target
+    return _private_clip_count(private.get("count"), fallback)
+
+
 def _spread_temporal_items(items, requested: int):
     if requested <= 0:
         return []
@@ -1341,7 +1362,7 @@ class JobManager:
         if existing is not None:
             return existing
         project = self.db.get_project(job.project_id)
-        requested = int(private.get("count", project.requested_count if project else 1))
+        requested = _private_clip_count(private.get("count"), project.requested_count if project else 1)
         mode = str(private.get("batch_mode", job.batch_mode))
         target, explanation = resolve_batch_target(requested, mode, source_duration)
         private["effective_target"] = target
@@ -1990,12 +2011,12 @@ class JobManager:
             job.warnings.append(warning)
         self.fail_step(job, "openrouter", detail=warning, private=private)
         self.start_step(job, "local_planning", detail="Using deterministic local planning fallback", label="Using local planning fallback", progress=33, private=private)
-        chosen = pool[:int(private["count"])]
+        chosen = pool[:_private_clip_count(private.get("count"), job.requested_count)]
         self.complete_step(job, "local_planning", detail=f"{len(chosen)} candidates planned locally", private=private)
         return chosen
 
     def _plan_smart_candidates(self, job: Job, private: dict[str, Any], words: list[dict[str, Any]], *, local_only: bool = False):
-        requested = int(private.get("effective_target", private["count"]))
+        requested = _requested_clip_count(private, job.requested_count)
         high_volume = private.get("batch_mode", job.batch_mode) == "high_volume"
         preserve_voice = job.source_profile == "music" and job.music_audio_mode.value == "replace_music_keep_voice"
         if high_volume and not preserve_voice:
@@ -2148,7 +2169,7 @@ class JobManager:
             return
         slots = list(discarded)
         reserve = retained + [(float(item.start), float(item.end)) for item in kept]
-        requested = int(private.get("effective_target", private["count"]))
+        requested = _requested_clip_count(private, job.requested_count)
         reserved_count = len(reserve)
         candidates = select_candidates(
             words, job.style, requested + reserved_count, minimum, maximum,
@@ -2849,7 +2870,7 @@ class JobManager:
                     raise MediaError("The lyric transcript did not contain a timed, non-overlapping line group inside the requested duration range")
                 raise MediaError("The transcript did not contain a valid complete moment inside the requested duration range")
             if profile == "music" and candidates and not preserve_voice:
-                requested_count = int(private["count"])
+                requested_count = _private_clip_count(private.get("count"), job.requested_count)
                 unique_candidates = list(candidates)
                 duplicate_count = max(0, requested_count - len(unique_candidates))
                 if duplicate_count:
@@ -2861,7 +2882,7 @@ class JobManager:
                     if warning not in job.warnings:
                         job.warnings.insert(0, warning)
             if len(candidates) < target and private.get("batch_mode", job.batch_mode) == "high_volume" and not preserve_voice:
-                requested_count = int(private.get("count", target))
+                requested_count = _private_clip_count(private.get("count"), target)
                 final_target, reason = _high_volume_shortfall(requested_count, len(candidates), source_duration, "timed-transcript")
                 job.effective_target = final_target
                 private["effective_target"] = final_target
@@ -2875,7 +2896,7 @@ class JobManager:
                 candidates = _spread_temporal_items(candidates, final_target)
                 job.warnings.append(reason)
                 self._save(job, private)
-            elif len(candidates) < int(private["count"]):
+            elif len(candidates) < _private_clip_count(private.get("count"), job.requested_count):
                 if preserve_voice:
                     job.warnings.append(
                         f"Found {len(candidates)} valid non-overlapping narration windows instead of {private['count']}; the source held no more complete speech inside the requested duration range."
@@ -3172,7 +3193,7 @@ class JobManager:
                 else:
                     job.warnings.extend(str(item) for item in warning)
             if high_volume and len(windows) < target:
-                requested_count = int(private.get("count", target))
+                requested_count = _private_clip_count(private.get("count"), target)
                 effective, reason = _high_volume_shortfall(requested_count, len(windows), float(metadata["duration"]), "source-timeline")
                 job.effective_target = effective
                 job.cap_explanation = reason

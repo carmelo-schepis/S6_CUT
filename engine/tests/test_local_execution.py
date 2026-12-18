@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from engine import app as app_module
 from engine.database import Database
 from engine.hook_text import local_hook_text
-from engine.jobs import JobManager
+from engine.jobs import JobManager, _private_clip_count, _requested_clip_count
 from engine.library import LibraryRules
 from engine.models import Clip, Job, MusicAudioMode, Project
 from engine.providers import ProfileService
@@ -126,6 +126,38 @@ def test_interrupted_hook_generation_recovers_locally_without_replaying_paid_req
 @pytest.mark.parametrize("text", ["", "short", "Visit https://example.com for the full story"])
 def test_local_hook_does_not_invent_text_for_missing_or_unsuitable_context(text):
     assert local_hook_text(text) is None
+
+@pytest.mark.parametrize("corrupt", [float("nan"), float("inf"), "bad", True, 0, 501])
+def test_private_clip_count_rejects_corrupt_values_without_raising(corrupt: object) -> None:
+    assert _private_clip_count(corrupt, 12) == 12
+    assert _private_clip_count(corrupt, 5.0) == 5
+
+
+def test_requested_clip_count_prefers_effective_target_over_corrupt_count() -> None:
+    private = {"effective_target": 4.0, "count": float("nan")}
+    assert _requested_clip_count(private, 1) == 4
+
+
+def test_plan_smart_candidates_tolerates_non_finite_count_in_private_checkpoint(monkeypatch, tmp_path) -> None:
+    _, manager, job, private = cluster(tmp_path)
+    private["count"] = float("nan")
+    private.pop("effective_target", None)
+    captured: list[int] = []
+    candidate = object()
+
+    def candidates(_words, _style, count, *_bounds, **kwargs):
+        captured.append(count)
+        return [candidate]
+
+    monkeypatch.setattr("engine.jobs.select_candidates", candidates)
+    result = manager._plan_smart_candidates(
+        job, private, [{"text": "a complete spoken sentence here today", "start": 1, "end": 12}],
+        local_only=True,
+    )
+
+    assert captured == [min(30, max(1, 1 * 3))]
+    assert result == [candidate]
+
 
 def test_local_only_music_narration_planning_never_calls_provider(monkeypatch, tmp_path):
     _, manager, job, private = cluster(tmp_path, public_policy="auto", private_policy="auto")
