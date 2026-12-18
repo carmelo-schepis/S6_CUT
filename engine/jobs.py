@@ -3319,6 +3319,8 @@ class JobManager:
         finally:
             for lock in reversed(locks):
                 lock.release()
+            for job in jobs:
+                self.job_locks.pop(job.id, None)
         warnings: list[str] = []
         blobs_deleted = len(unreferenced_paths)
         for job in jobs:
@@ -3423,6 +3425,7 @@ class JobManager:
             lock = self.job_locks[job.id]
             if not lock.acquire(blocking=False):
                 continue
+            removed_workspace = False
             try:
                 current = self.db.get_job(job.id)
                 if not current or current.state not in terminal:
@@ -3431,13 +3434,19 @@ class JobManager:
                 if directory.is_symlink():
                     directory.unlink(missing_ok=True)
                     pruned += 1
+                    removed_workspace = True
                 elif directory.is_dir():
                     shutil.rmtree(directory)
                     pruned += 1
+                    removed_workspace = True
             except (OSError, ValueError) as exc:
                 logger.warning("Could not prune job workspace %s: %s", job.id, redact(str(exc)))
             finally:
                 lock.release()
+                if removed_workspace:
+                    # Terminal workspaces are never reprocessed; dropping the lock
+                    # keeps long-lived engines from retaining one entry per job id.
+                    self.job_locks.pop(job.id, None)
         return pruned
 
     async def control(self, job_id: str, action: str) -> Job:
