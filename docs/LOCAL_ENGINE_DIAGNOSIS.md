@@ -2,7 +2,9 @@
 
 Date: 2026-10-19. Inspected origin/main at 8a01de1. This document records the original diagnosis and implementation brief. The follow-up implementation is summarized at the end.
 
-## Confirmed cause
+## Original diagnosis (historical)
+
+The findings below describe the inspected 2026-10-19 revision, not current behavior. The follow-up implementation and current verification are summarized at the end and in [LOCAL_ENGINE_VERIFICATION.md](LOCAL_ENGINE_VERIFICATION.md).
 
 1. `web/src/components/projects-view.tsx:179` treats Auto without a connected provider as Fast. Line 335 disables Burn in subtitles; submission at line 159 sends false. This exactly explains the supplied screenshot.
 2. `engine/app.py:137` independently resolves Auto without a connected provider to Fast. `engine/jobs.py:2380` disables captions for Fast even if a client requests them. Removing the disabled checkbox alone cannot fix this.
@@ -12,11 +14,11 @@ Date: 2026-10-19. Inspected origin/main at 8a01de1. This document records the or
 6. `engine/providers.py:144` checks saved connected status and credentials, not a fresh reachability probe. Runtime failure must still fall back locally.
 7. SEO title/description generation also calls providers independently of planning. An engine-only switch must govern these calls, including model-list requests; setting use_openrouter=false alone is insufficient.
 
-## Host evidence and immediate workaround
+## Historical host evidence and workaround
 
 Historical read-only checks reported the engine ready with Whisper, FFmpeg, FFprobe, and the configured speech and music models available. No fresh transcription/render was run, and the frontend revision from that check was not verified.
 
-Current workaround: with no provider connected, explicitly select Smart and enable Burn in subtitles. This invokes the existing local transcription path. Hook text has no equivalent local workaround today. Smart with a connected provider can use that provider.
+At the time of the original diagnosis, the workaround was to select Smart with no provider connected and enable Burn in subtitles. The hook limitation described here was also specific to that revision. Current behavior is documented in the follow-up implementation and verification sections below.
 
 ## Required behavior
 
