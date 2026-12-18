@@ -34,6 +34,7 @@ describe("ModelPicker", () => {
     render(<Harness scan={scan} />);
     fireEvent.click(screen.getByRole("combobox", { name: "Model name" }));
     expect(screen.getByRole("status")).toHaveTextContent("Scanning models…");
+    expect(document.getElementById(screen.getByRole("combobox", { name: "Model name" }).getAttribute("aria-controls")!)).toBe(screen.getByRole("listbox", { name: "Model name" }));
     expect(screen.queryByRole("option")).toBeNull();
     calls[0].resolve([alpha, beta]);
     expect(await screen.findByRole("option", { name: /Alpha/ })).toBeInTheDocument();
