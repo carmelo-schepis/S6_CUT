@@ -59,6 +59,15 @@ def test_analysis_cache_get_treats_corrupt_payload_as_miss(tmp_path: Path):
     assert row is None
 
 
+def test_normalize_metadata_calls_accepts_whole_number_floats_from_private_json() -> None:
+    """Private JSON may store counters as floats; merging must not treat them as exhausted."""
+    assert Database._normalize_metadata_calls(2.0) == 2
+    assert Database._normalize_metadata_calls(4.0) == 4
+    assert max(Database._normalize_metadata_calls(2), Database._normalize_metadata_calls(2.0)) == 2
+    assert Database._normalize_metadata_calls(True) == 5
+    assert Database._normalize_metadata_calls(2.5) == 5
+
+
 def test_analysis_cache_cleanup_keeps_a_row_replaced_by_another_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     database = Database(tmp_path / "s6-cut.sqlite3")
     database.cache_put("transcript-cache", "2026-06-05T00:00:00+00:00", {"words": []})

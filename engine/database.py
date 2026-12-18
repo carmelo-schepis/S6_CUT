@@ -411,9 +411,13 @@ class Database:
     @staticmethod
     def _normalize_metadata_calls(value: object) -> int:
         """Normalize one request counter, treating malformed values as the limit."""
-        if type(value) is not int or value < 0:
+        if isinstance(value, bool):
             return 5
-        return value
+        if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+            value = int(value)
+        if isinstance(value, int) and value >= 0:
+            return value
+        return 5
 
     @staticmethod
     def _merge_metadata_spend(old_value: object, new_value: object) -> float:
