@@ -813,7 +813,10 @@ class JobManager:
             raise RetiredScriptJobError("Legacy jobs are read-only and cannot be queued")
         while True:
             with self._queue_lock:
-                if job_id in self._queued_ids:
+                # A dequeued job remains assigned to a worker until processing
+                # finishes. Treat it as already queued so repeated enqueue
+                # requests cannot consume queue capacity or schedule a duplicate.
+                if job_id in self._queued_ids or job_id in self._running_ids:
                     return
                 try:
                     self.queue.put_nowait(job_id)
