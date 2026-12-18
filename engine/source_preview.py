@@ -27,7 +27,7 @@ _PREVIEW_WIDTH = 640
 _MIN_PREVIEW_BYTES = 128
 # A raw still that ffmpeg could not read is retried only after it changes, so a
 # corrupt thumbnail never makes every status poll spawn another ffmpeg.
-_failed: dict[str, tuple[int, int]] = {}
+_failed: dict[str, tuple[str, int, int]] = {}
 
 
 def read_info_title(source_dir: Path) -> str | None:
@@ -104,7 +104,7 @@ def ensure_preview(source_dir: Path, preview: Path, ffmpeg: str) -> bool:
     if raw is None:
         return False
     stat = raw.stat()
-    fingerprint = (stat.st_mtime_ns, stat.st_size)
+    fingerprint = (str(raw), stat.st_mtime_ns, stat.st_size)
     key = str(preview)
     if _failed.get(key) == fingerprint:
         return False

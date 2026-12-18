@@ -257,6 +257,20 @@ def test_source_preview_helpers_normalise_titles_and_never_raise_on_bad_images()
     assert source_preview.ensure_preview(tmp_path / "missing", tmp_path / "other.jpg", settings.ffmpeg) is False
 
 
+def test_failed_preview_cache_tracks_raw_still_path(tmp_path, monkeypatch):
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    (source_dir / "source-a.jpg").write_bytes(b"invalid")
+    preview = tmp_path / "preview.jpg"
+    calls = []
+    monkeypatch.setattr(source_preview, "_encode", lambda *_args, **_kwargs: calls.append(1) or False)
+
+    assert source_preview.ensure_preview(source_dir, preview, "ffmpeg") is False
+    (source_dir / "source-b.jpg").write_bytes(b"invalid")
+    assert source_preview.ensure_preview(source_dir, preview, "ffmpeg") is False
+    assert calls == [1, 1]
+
+
 def test_ensure_preview_rejects_soi_only_jpeg(tmp_path, monkeypatch):
     """ffmpeg must not publish a preview that is only a JPEG start-of-image marker."""
     source_dir = tmp_path / "source"
