@@ -12,6 +12,14 @@ def test_caption_qa_accepts_clean_cue() -> None:
     assert not [issue for issue in issues if issue["severity"] == "error"]
 
 
+def test_caption_normalization_preserves_explicit_line_breaks() -> None:
+    normalized, issues = normalize_and_validate(
+        [_cue(text="  First   line\r\nSecond\tline  ")], 2
+    )
+    assert normalized[0]["text"] == "First line\nSecond line"
+    assert not any(issue["code"] == "too_many_lines" for issue in issues)
+
+
 def test_caption_qa_rejects_timing_overlap_and_empty_text() -> None:
     _, issues = normalize_and_validate([_cue(text="  ", start=-1, end=-2), _cue(id="cue-2", start=.1, end=1)], 2)
     assert {issue["code"] for issue in issues if issue["severity"] == "error"} >= {"empty_text", "invalid_start", "invalid_end", "overlap"}
