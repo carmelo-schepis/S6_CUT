@@ -49,6 +49,12 @@ def test_caption_qa_rejects_non_finite_duration() -> None:
         assert not any(issue["code"] == "overlap" for issue in issues)
 
 
+def test_caption_qa_rejects_boolean_timestamps_and_duration() -> None:
+    for values, duration in (({"start": True}, 2), ({"end": True}, 2), ({}, True)):
+        issues = qa_cues([_cue(**values)], duration)
+        assert any(issue["severity"] == "error" for issue in issues)
+
+
 def test_caption_qa_ignores_out_of_range_end_when_tracking_overlap() -> None:
     """A cue past clip duration must not inflate the overlap tracker for later cues."""
     cues = [
