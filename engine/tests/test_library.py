@@ -53,6 +53,29 @@ def test_multi_word_tags_match_as_phrases_without_matching_unrelated_single_toke
     assert no_art.selected is None or no_art.selected.id != "noise"
 
 
+@pytest.mark.parametrize(
+    ("query", "should_select"),
+    [
+        ("We ran the campaign with every person involved", True),
+        ("My son joined the campaign launch", False),
+    ],
+)
+def test_negative_triggers_match_whole_words_not_substrings(
+    tmp_path, query: str, should_select: bool,
+) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("campaign-art", "Campaign art", "prefer", ["campaign"], negative=["son"]))
+    result = LibraryRules(db, tmp_path / "library").explain(query)
+    if should_select:
+        assert result.selected and result.selected.id == "campaign-art"
+    else:
+        assert result.selected is None
+        assert any(
+            item["assetId"] == "campaign-art" and "Negative" in item["reason"]
+            for item in result.rejected
+        )
+
+
 def test_required_prefer_never_and_negative_rules_are_explainable(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     db.save_asset(asset("a", "Beatles poster", "prefer", ["The Beatles"]))
