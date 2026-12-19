@@ -52,6 +52,7 @@ export function VideoOnlyDownload({ url }: { url: string }) {
   const isMounted = useRef(false);
   const automaticDownloadId = useRef<string | null>(null);
   const autoDownloadPending = useRef<string | null>(null);
+  const pollSequence = useRef(0);
   const downloadLink = useRef<HTMLAnchorElement>(null);
   const currentVideoId = youtubeId(url);
   const latestVideoId = useRef(currentVideoId);
@@ -88,11 +89,12 @@ export function VideoOnlyDownload({ url }: { url: string }) {
     if (!currentTask || currentTask.state === "complete" || currentTask.state === "failed") return;
     let alive = true;
     const poll = window.setInterval(() => {
+      const sequence = ++pollSequence.current;
       void getVideoOnlyDownload(currentTask.id).then((fresh) => {
-        if (!alive || latestVideoId.current !== currentVideoId || youtubeId(fresh.url) !== currentVideoId) return;
+        if (!alive || sequence !== pollSequence.current || latestVideoId.current !== currentVideoId || youtubeId(fresh.url) !== currentVideoId) return;
         setTask(fresh);
       }).catch((cause: unknown) => {
-        if (alive && latestVideoId.current === currentVideoId) {
+        if (alive && sequence === pollSequence.current && latestVideoId.current === currentVideoId) {
           setError(readableError(cause));
           setErrorForVideo(currentVideoId);
         }
