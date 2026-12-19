@@ -40,6 +40,21 @@ def test_migration_is_restart_safe_and_assigns_existing_assets(tmp_path):
     assert not (tmp_path / "blobs").exists()
 
 
+@pytest.mark.parametrize("missing_version", [2, 3, 4])
+def test_migration_repairs_missing_early_version_with_newer_version_present(tmp_path, missing_version):
+    path = tmp_path / "db.sqlite3"
+    Database(path)
+    with sqlite3.connect(path) as db:
+        db.execute("DELETE FROM schema_migrations WHERE version=?", (missing_version,))
+
+    repaired = Database(path)
+
+    with sqlite3.connect(path) as db:
+        versions = {row[0] for row in db.execute("SELECT version FROM schema_migrations")}
+        assert missing_version in versions
+    assert repaired.get_folder(UNSORTED_FOLDER_ID).system
+
+
 def test_folder_constraints_move_and_safe_removal(tmp_path):
     db = Database(tmp_path / "db.sqlite3")
     root = db.save_folder(folder("Client"))
