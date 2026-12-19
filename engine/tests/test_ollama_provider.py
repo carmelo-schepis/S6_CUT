@@ -136,6 +136,16 @@ def test_endpoint_only_profile_selects_and_tests_smallest_chat_model():
     assert chat["model"] == "qwen3:1.7b" and chat["think"] is False
 
 
+@pytest.mark.parametrize("parameter_size", ["1E", "1EB"])
+def test_exa_scale_parameter_size_does_not_crash_model_listing(parameter_size: str):
+    save_profile(ollama_url=OLLAMA_URL)
+    Recorder.responder = lambda *_: FakeResponse(200, {"models": [
+        {"name": "large-model", "capabilities": ["completion"], "details": {"parameter_size": parameter_size}},
+    ]})
+    models = asyncio.run(profiles.ollama_models())
+    assert [model.id for model in models] == ["large-model"]
+
+
 def test_ollama_json_uses_native_chat_and_never_reaches_openrouter():
     save_profile(ollama_url=OLLAMA_URL, ollama_model="llama3.2", openrouter_key="sk-or-test-secret")
     result, usage = asyncio.run(profiles.openrouter_json(
