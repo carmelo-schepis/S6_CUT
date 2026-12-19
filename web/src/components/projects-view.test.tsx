@@ -12,7 +12,7 @@ vi.mock("../api", () => {
   return { readableError, createClipJob: vi.fn(), listRecentClips: vi.fn(async () => ({ items: [], page: 1, pageSize: 12, hasMore: false, total: 0 })), listFolders: vi.fn(async () => []), createFolder: vi.fn() };
 });
 
-import { createClipJob } from "../api";
+import { createClipJob, listFolders } from "../api";
 
 /** Opens every collapsed option row, as a customer would to reach its controls. */
 const openOptions = () => screen.queryAllByRole("button").filter((button) => button.classList.contains("create-option-toggle") && button.getAttribute("aria-expanded") === "false").forEach((button) => fireEvent.click(button));
@@ -433,6 +433,27 @@ describe("Projects create flow", () => {
     render(<ProjectsView {...props} />);
     openOptions();
     expect(screen.queryByText(/Add optional AI providers/i)).not.toBeInTheDocument();
+  });
+
+  it("completes project creation when browser storage is unavailable", async () => {
+    const onCreated = vi.fn();
+    mockCreateClipJob.mockResolvedValue({ project, job: undefinedJob });
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("Storage unavailable", "QuotaExceededError"); });
+    render(<ProjectsView health={health} onCreated={onCreated} />);
+    fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(project));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("loads folders when recent-folder storage cannot be read", async () => {
+    vi.spyOn(localStorage, "getItem").mockImplementation(() => { throw new DOMException("Storage unavailable", "SecurityError"); });
+    vi.mocked(listFolders).mockResolvedValue([{ id: "folder-id", name: "Client", system: false }]);
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+
+    expect(await screen.findByRole("option", { name: "Client" })).toBeInTheDocument();
   });
 
   it("reports a connected provider once /profiles confirms it", () => {
