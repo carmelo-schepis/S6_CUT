@@ -55,6 +55,7 @@ def test_an_unknown_style_falls_back_rather_than_raising() -> None:
     assert recipe_for("no-such-style") == recipe_for(DEFAULT_STYLE)
     assert recipe_for(None) == recipe_for(DEFAULT_STYLE)
     assert recipe_for("") == recipe_for(DEFAULT_STYLE)
+    assert recipe_for("no-such-style", "long") == recipe_for(DEFAULT_STYLE, "long")
 
 
 def test_the_legacy_preset_projection_matches_the_recipe() -> None:
