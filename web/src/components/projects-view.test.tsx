@@ -450,7 +450,7 @@ describe("Projects create flow", () => {
 
   it("loads folders when recent-folder storage cannot be read", async () => {
     vi.spyOn(localStorage, "getItem").mockImplementation(() => { throw new DOMException("Storage unavailable", "SecurityError"); });
-    vi.mocked(listFolders).mockResolvedValue([{ id: "folder-id", name: "Client", system: false }]);
+    vi.mocked(listFolders).mockResolvedValue([{ id: "folder-id", name: "Client", description: "", archived: false, system: false, createdAt: "2026-01-01", updatedAt: "2026-01-01" }]);
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
 
     expect(await screen.findByRole("option", { name: "Client" })).toBeInTheDocument();
