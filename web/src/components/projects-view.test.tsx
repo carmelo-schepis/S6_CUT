@@ -179,6 +179,8 @@ describe("Projects create flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /High-volume/ }));
     const count = screen.getByLabelText("Clips requested");
     fireEvent.change(count, { target: { value } });
+    expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(document.getElementById(count.getAttribute("aria-describedby") || "")).toHaveTextContent("Enter a whole number from 1 to 500.");
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
     fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
     fireEvent.click(screen.getByRole("button", { name: /Create .* short clips?/i }));

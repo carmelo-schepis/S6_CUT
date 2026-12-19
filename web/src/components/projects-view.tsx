@@ -333,7 +333,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
                   const value = highVolumeCount.trim();
                   if (value === "") setHighVolumeCount("1");
                   else if (/^-?[0-9]+$/.test(value) && Number(value) < 1) setHighVolumeCount("1");
-                }} />{highVolumeCount.trim() !== "" && !/^-?[0-9]+$/.test(highVolumeCount.trim()) && <span className="form-hint" aria-live="polite">Enter a whole number from 1 to 500.</span>}</div>}
+                }} aria-describedby={highVolumeCount.trim() !== "" && !/^-?[0-9]+$/.test(highVolumeCount.trim()) ? "high-volume-count-error" : undefined} />{highVolumeCount.trim() !== "" && !/^-?[0-9]+$/.test(highVolumeCount.trim()) && <span id="high-volume-count-error" className="form-hint" aria-live="polite">Enter a whole number from 1 to 500.</span>}</div>}
               </Field>
             </FieldGroup>
             {sourceProfile === "speech" && <FieldGroup title="Processing mode">
