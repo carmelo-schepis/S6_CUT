@@ -1131,7 +1131,7 @@ class Database:
         folder = folder.model_copy(update={"name": folder.name.strip()})
         if folder.parent_id:
             parent = self.get_folder(folder.parent_id)
-            if not parent or parent.archived:
+            if not parent or parent.archived or parent.deleted:
                 raise ValueError("Parent folder not found or archived")
             depth, cursor = 2, parent
             seen = {folder.id}
@@ -1154,7 +1154,8 @@ class Database:
         folder = self.get_folder(folder_id)
         if not folder or folder.system:
             raise ValueError("Folder cannot be moved")
-        if parent_id and not self.get_folder(parent_id):
+        parent = self.get_folder(parent_id) if parent_id else None
+        if parent_id and (not parent or parent.archived or parent.deleted):
             raise ValueError("Parent folder not found")
         descendants, cursor = {folder_id}, [folder_id]
         all_folders = self.list_folders(True)
