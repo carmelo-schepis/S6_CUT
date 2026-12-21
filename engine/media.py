@@ -391,7 +391,17 @@ def run(command: list[str], *, cwd: Path | None = None, timeout: int = 3600, can
             process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             started = time.monotonic()
             while process.poll() is None:
-                if cancellation_callback():
+                try:
+                    cancelled = cancellation_callback()
+                except Exception:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                    raise
+                if cancelled:
                     process.terminate()
                     try:
                         process.wait(timeout=2)
