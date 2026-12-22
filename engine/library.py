@@ -30,6 +30,19 @@ def _metadata_duration(value: object) -> float | None:
     return duration
 
 
+def _metadata_dimension(value: object) -> int | None:
+    """Return a positive pixel dimension for Library metadata, else None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number <= 0 or not number.is_integer():
+        return None
+    return int(number)
+
+
 def _parse_active_date(value: str | None) -> date | None:
     """Parse YYYY-MM-DD asset activity bounds; None when unset or corrupt."""
     if not value:
@@ -119,8 +132,8 @@ class LibraryRules:
             origin=origin, folder_id=folder_id, source_project_id=project_id,
             source_job_id=job_id, source_clip_id=clip_id,
             duration_seconds=_metadata_duration(values.get("duration")),
-            width=int(values["width"]) if values.get("width") is not None else None,
-            height=int(values["height"]) if values.get("height") is not None else None,
+            width=_metadata_dimension(values.get("width")),
+            height=_metadata_dimension(values.get("height")),
             tags=tags or [], triggers=triggers or [], policy=policy,
             licence=licence,
         )
