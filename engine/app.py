@@ -258,7 +258,12 @@ def _clip_media(job_id: str, clip: Clip) -> tuple[str, str, str | None] | None:
 
 # DO-NOT-CHANGE: hides unpublished clips (rendering state), clears download_url for
 # incomplete clips, only signs URLs for complete clip outputs
-def public_job(job: Job, *, include_caption_downloads: bool = True) -> Job:
+def public_job(
+    job: Job,
+    *,
+    include_caption_downloads: bool = True,
+    import_flags: dict[str, tuple[bool, bool]] | None = None,
+) -> Job:
     """Public view of a job.
 
     `include_caption_downloads` is disabled for the job *list*: reading each
@@ -312,12 +317,14 @@ def public_job(job: Job, *, include_caption_downloads: bool = True) -> Job:
                     expires, signature = signer.sign(relative)
                     sidecars.append(CaptionDownload(format=extension, filename=filename, url=f"/api/v1/jobs/{job.id}/clips/{clip.id}/captions/{extension}?expires={expires}&signature={signature}"))
             clip.caption_downloads = sidecars
-    # Answered here, from the same predicate control() enforces, so the
-    # Workspace never offers a retry the engine would refuse with a 409. Only
-    # the single-job view reads the private payload; the list view leaves the
-    # default, and the Workspace reads jobs singly.
+    # Answered here, from the same predicate control() enforces, so both the
+    # Workspace and the Jobs list agree on retry-import vs retry-failed without
+    # deserializing large private transcripts on list/mobile polling paths.
     if include_caption_downloads:
         result.can_retry_import = can_retry_import(job, db.get_job_private(job.id))
+    elif import_flags is not None and job.id in import_flags:
+        has_url, has_music_url = import_flags[job.id]
+        result.can_retry_import = can_retry_import(job, {"url": has_url, "music_track_url": has_music_url})
     return result
 
 
@@ -876,11 +883,16 @@ async def repair_job_publication(job_id: str) -> Job:
 
 @app.get("/api/v1/jobs", response_model=list[Job])
 async def list_jobs() -> list[Job]:
-    return [public_job(job, include_caption_downloads=False) for job in db.list_jobs()]
+    manager.reconcile_pending_retry_rollbacks()
+    jobs = db.list_jobs()
+    retry_ids = [job.id for job in jobs if job.mode == "clip" and job.state in {"failed", "stalled", "cancelled_kept"}]
+    import_flags = db.import_retry_flags(retry_ids)
+    return [public_job(job, include_caption_downloads=False, import_flags=import_flags) for job in jobs]
 
 
 @app.get("/api/v1/jobs/{job_id}", response_model=Job)
 async def get_job(job_id: str) -> Job:
+    manager.reconcile_pending_retry_rollbacks(job_id)
     job = db.get_job(job_id)
     if not job:
         raise _not_found("Job")
@@ -1410,22 +1422,18 @@ async def job_control(job_id: str, action: Literal["pause", "resume", "stop-keep
 
 @app.post("/api/v1/jobs/{job_id}/clips/{clip_id}/retry", response_model=Job)
 async def retry_clip(job_id: str, clip_id: str) -> Job:
-    job = db.get_job(job_id)
-    if not job:
-        raise _not_found("Job")
-    reject_retired_script(job)
-    clip = next((item for item in job.clips if item.id == clip_id), None)
-    if not clip:
-        raise _not_found("Clip")
-    if clip.state != "failed":
-        raise HTTPException(409, "Only failed clips can be retried")
-    if manager.queue.full():
-        raise HTTPException(429, "The local processing queue is full. Try the clip retry again shortly.")
-    clip.state, clip.error, job.state, job.stage_label = "queued", None, "queued", "Retrying one failed clip"
-    manager._reset_steps_for_retry(job)
-    manager._save(job)
-    await manager.enqueue(job.id)
-    return public_job(job)
+    try:
+        return public_job(await manager.retry_clip(job_id, clip_id))
+    except RetiredScriptJobError as exc:
+        raise HTTPException(410, str(exc)) from exc
+    except KeyError as exc:
+        raise _not_found("Job") from exc
+    except LookupError as exc:
+        raise _not_found("Clip") from exc
+    except QueueFullError as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except (ProjectDeletingError, MediaError) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.put("/api/v1/jobs/{job_id}/selection", response_model=Job)

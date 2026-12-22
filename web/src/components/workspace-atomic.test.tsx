@@ -32,8 +32,8 @@ const folders: LibraryFolder[] = [
 // Publication fixture: one ready clip with a confirmed library link, one ready
 // clip with only a blob (no link), one failed clip, and one still rendering.
 const publishedJob: Job = {
-  schemaVersion: 1, id: "j1", projectId: "p1", mode: "clip", state: "complete",
-  stage: "done", stageLabel: "Complete", progress: 100,
+  schemaVersion: 1, id: "j1", projectId: "p1", mode: "clip", state: "partial",
+  stage: "done", stageLabel: "Partial", progress: 100,
   currentItem: 4, totalItems: 4, style: "serious", processingMode: "fast",
   warnings: [], error: null,
   clips: [
@@ -208,5 +208,12 @@ describe("WorkspaceView – atomic output publication acceptance", () => {
     expect(tile.queryByText("Saved to Library")).not.toBeInTheDocument();
     // Not counted as ready in the header
     expect(screen.getByText(/1 planned · 0 ready/)).toBeInTheDocument();
+  });
+
+  it("hides bulk and single-clip retry controls on cancelled_kept jobs even when clips failed", async () => {
+    renderView({ ...publishedJob, state: "cancelled_kept" });
+    expect(await screen.findByText("Cut 01")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry failed/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry clip/i })).not.toBeInTheDocument();
   });
 });
