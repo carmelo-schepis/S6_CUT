@@ -204,11 +204,11 @@ export function DownloaderView() {
         <Link2 className="downloader-bar-icon" size={18} aria-hidden="true" />
         <label className="sr-only" htmlFor="downloader-url">YouTube URL</label>
         <input id="downloader-url" type="text" inputMode="url" autoComplete="off" spellCheck={false} placeholder="Paste a YouTube link" value={url}
-          aria-invalid={formError ? true : undefined} onChange={(event) => { setUrl(event.target.value); if (formError) setFormError(null); }} />
+          aria-invalid={formError ? true : undefined} aria-describedby={formError ? "downloader-url-error" : undefined} onChange={(event) => { setUrl(event.target.value); if (formError) setFormError(null); }} />
         <Button type="submit" variant="primary" disabled={submitting}><Download size={15} /> Download video</Button>
       </div>
       <p className="form-hint">Public YouTube links only. DRM and access controls are never bypassed.</p>
-      {formError && <p className="form-error" role="alert">{formError}</p>}
+      {formError && <p id="downloader-url-error" className="form-error" role="alert">{formError}</p>}
     </form>
     {listError && <p className="form-error" role="alert">{listError}</p>}
     {!loaded ? <p className="muted downloader-loading" role="status">Loading downloads…</p>
