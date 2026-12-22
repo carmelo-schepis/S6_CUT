@@ -3563,15 +3563,29 @@ class JobManager:
                 self._save(job, _check_deleting=False)
                 return job
         if action == "retry-failed":
+            if job.state not in {"partial", "failed"}:
+                raise MediaError("Only a finished job with failed outputs can be retried")
+            if job.state == "partial" and not any(clip.state == "failed" for clip in job.clips):
+                raise MediaError("There are no failed outputs to retry")
+            if self.queue.full():
+                raise QueueFullError("The local render queue is full. Wait for an active job or raise S6_MAX_QUEUED_JOBS.")
+            previous_job = job.model_copy(deep=True)
             for clip in job.clips:
                 if clip.state == "failed":
                     clip.state, clip.error = "queued", None
             job.state, job.stage_label, job.error = "queued", "Retrying failed outputs", None
             preserve_voice = job.source_profile == "music" and job.music_audio_mode.value == "replace_music_keep_voice"
             self._reset_steps_for_retry(job, recheck_boundaries=preserve_voice)
-            await self.enqueue(job.id)
-        self._save(job)
-        return job
+            # Persist before enqueue so workers see queued clips, and never
+            # overwrite a concurrent worker's terminal checkpoint afterwards.
+            self._save(job)
+            try:
+                await self.enqueue(job.id)
+            except QueueFullError:
+                self._save(previous_job)
+                raise
+            return self.db.get_job(job.id) or job
+        raise MediaError(f"Unknown job control action: {action}")
 
     # DO-NOT-CHANGE: creates a NEW job reusing the same source; old job stays cancelled_kept
     def _switch_to_fast(self, job: Job) -> Job:
