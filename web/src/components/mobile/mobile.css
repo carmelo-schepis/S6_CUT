@@ -150,7 +150,7 @@
 .m-search { position: relative; }
 .m-search svg { position: absolute; left: var(--space-2); top: 0; bottom: 0; margin-block: auto; color: var(--text-muted); pointer-events: none; }
 .m-search input { padding-left: var(--space-8); }
-.m-toolbar :is(input, select) { min-height: 44px; }
+.m-toolbar :is(input, select) { min-height: 44px; font-size: 16px; }
 .m-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
 .m-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-group) var(--space-3); margin: 0; padding: 0; list-style: none; }
 .m-grid-item { display: grid; align-content: start; gap: var(--space-1); width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
