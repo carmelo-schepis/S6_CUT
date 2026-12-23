@@ -34,6 +34,32 @@ def test_asset_page_search_matches_literal_text(tmp_path, query):
     assert has_more is False
 
 
+@pytest.mark.parametrize(
+    ("query", "should_match"),
+    [
+        ("my son graduated today", True),
+        ("person interview on the news", False),
+        ("reasons to watch this", False),
+    ],
+)
+def test_single_token_titles_match_whole_words_not_substrings(tmp_path, query: str, should_match: bool) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("son-logo", "son", "prefer", []))
+    result = LibraryRules(db, tmp_path / "library").explain(query)
+    if should_match:
+        assert result.selected and result.selected.id == "son-logo"
+    else:
+        assert result.selected is None
+
+
+def test_multi_word_titles_still_match_as_phrases(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("beatles-art", "The Beatles", "prefer", []))
+    rules = LibraryRules(db, tmp_path / "library")
+    assert rules.explain("The Beatles changed popular music").selected.id == "beatles-art"
+    assert rules.explain("beatlesmania tour").selected is None
+
+
 def test_multi_word_tags_match_as_phrases_without_matching_unrelated_single_tokens(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     db.save_asset(asset("poster", "Beatles poster", "prefer", [], tags=["The Beatles"]))
