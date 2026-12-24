@@ -180,7 +180,6 @@ Copy `.env.example` to `.env`. Important values:
 | `S6_MUSIC_WHISPER_BEAM_SIZE` | `5` | Music transcription beam size (1–8); larger beams can improve decoding at higher CPU cost |
 | `S6_JOB_WORKERS` | `1` | CPU/RAM-heavy concurrent jobs; start with one |
 | `S6_MAX_QUEUED_JOBS` | `4` | Bounded pending queue |
-| `S6_MAX_OUTPUT_COUNT` | `30` | Maximum output count (1–60) |
 | `S6_MAX_UPLOAD_BYTES` | `20000000000` | Streamed source-size ceiling |
 | `S6_MAX_SOURCE_SECONDS` | `14400` | Four-hour duration ceiling |
 | `S6_MAX_LONG_SOURCE_SECONDS` | `28800` | Eight-hour duration ceiling for long-form sources |
