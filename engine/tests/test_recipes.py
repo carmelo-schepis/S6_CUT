@@ -55,6 +55,7 @@ def test_an_unknown_style_falls_back_rather_than_raising() -> None:
     assert recipe_for("no-such-style") == recipe_for(DEFAULT_STYLE)
     assert recipe_for(None) == recipe_for(DEFAULT_STYLE)
     assert recipe_for("") == recipe_for(DEFAULT_STYLE)
+    assert recipe_for("no-such-style", "long") == recipe_for(DEFAULT_STYLE, "long")
 
 
 def test_unknown_style_still_gets_long_form_overrides() -> None:
