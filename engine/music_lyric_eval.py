@@ -125,7 +125,7 @@ def read_timing_reference(path: Path) -> list[dict[str, Any]]:
             raise ValueError("timing rows need text, start, and end")
         start, end = float(row["start"]), float(row["end"])
         word = tokens(str(row["text"]))
-        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end < start or len(word) != 1:
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start or len(word) != 1:
             raise ValueError("each timing row needs one word and valid start/end")
         result.append({"text": word[0], "start": start, "end": end})
     return result
