@@ -199,9 +199,12 @@ def recipe_for(style: str | None, content_format: str | None = None) -> EditReci
     hold a value written by a newer build, and a render is a worse thing to
     lose than an exact treatment.
     """
-    resolved_style = style if style in _BASE_RECIPES else DEFAULT_STYLE
-    base = _BASE_RECIPES[resolved_style]
-    delta = _FORMAT_OVERRIDES.get(content_format or "", {}).get(resolved_style)
+    normalized_style = style or ""
+    base = _BASE_RECIPES.get(normalized_style, _BASE_RECIPES[DEFAULT_STYLE])
+    # Format deltas are keyed by known styles; an unknown value already fell
+    # back to the default recipe and must inherit that style's long/short edits.
+    effective_style = normalized_style if normalized_style in _BASE_RECIPES else DEFAULT_STYLE
+    delta = _FORMAT_OVERRIDES.get(content_format or "", {}).get(effective_style)
     if not delta:
         return base
     caption = replace(base.caption, **dict(delta.get("caption", {})))

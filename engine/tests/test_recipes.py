@@ -58,6 +58,13 @@ def test_an_unknown_style_falls_back_rather_than_raising() -> None:
     assert recipe_for("no-such-style", "long") == recipe_for(DEFAULT_STYLE, "long")
 
 
+def test_unknown_style_still_gets_long_form_overrides() -> None:
+    """A forward-compat style name must not skip per-format recipe deltas."""
+    for unknown in ("no-such-style", "future-mode-from-newer-build"):
+        assert recipe_for(unknown, "long") == recipe_for(DEFAULT_STYLE, "long")
+        assert recipe_for(unknown, "long").caption.font == recipe_for("educational", "long").caption.font
+
+
 def test_the_legacy_preset_projection_matches_the_recipe() -> None:
     for style in known_styles():
         preset = caption_preset(style)

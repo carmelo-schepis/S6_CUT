@@ -238,6 +238,17 @@ def _coerce_progress_percent(value: float | None) -> float | None:
     return max(0.0, min(100.0, value))
 
 
+def _private_tint_opacity(value: object, *, default: int = 0) -> int:
+    """Parse tint opacity from persisted job JSON without aborting render recovery."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and 0 <= value <= 100:
+        return value
+    return default
+
+
 def _spread_temporal_items(items, requested: int):
     if requested <= 0:
         return []
@@ -732,6 +743,7 @@ class JobManager:
         self._deleting_projects: set[str] = set()
         self._deletion_lock = threading.RLock()
         self._state_lock = threading.RLock()
+        self._pending_retry_rollbacks: dict[str, tuple[Job, Project | None]] = {}
 
     async def start(self) -> None:
         if self.workers:
@@ -908,6 +920,111 @@ class JobManager:
             temp = directory / "state.json.tmp"
             temp.write_text(persisted.model_dump_json(by_alias=True, indent=2), encoding="utf-8")
             os.replace(temp, directory / "state.json")
+
+    def _restore_retry_snapshot(
+        self,
+        previous_job: Job,
+        previous_project: Project | None = None,
+        *,
+        raise_on_db_error: bool = False,
+        only_if_queued: bool = False,
+    ) -> None:
+        """Roll back a retry transition in SQLite first, then best-effort refresh state.json."""
+        with self._state_lock:
+            restored_job = False
+            try:
+                current = self.db.get_job(previous_job.id)
+                if not current:
+                    self._pending_retry_rollbacks.pop(previous_job.id, None)
+                    return
+                should_restore_job = (
+                    current.state == "queued"
+                    if only_if_queued
+                    else (current.state != previous_job.state or current.updated_at != previous_job.updated_at)
+                )
+                if should_restore_job:
+                    self.db.save_job(previous_job)
+                    restored_job = True
+            except Exception as exc:
+                self._pending_retry_rollbacks[previous_job.id] = (previous_job, previous_project)
+                logger.warning("Could not restore job state during retry rollback for %s: %s", previous_job.id, redact(str(exc)))
+                if raise_on_db_error:
+                    raise
+                return
+            try:
+                project = self.db.get_project(previous_job.project_id)
+                if project and (project.latest_job_id is None or project.latest_job_id == previous_job.id):
+                    target_state = previous_project.state if previous_project is not None else previous_job.state
+                    target_updated = previous_project.updated_at if previous_project is not None else previous_job.updated_at
+                    if project.state != target_state or project.updated_at != target_updated:
+                        project.state = target_state
+                        project.updated_at = target_updated
+                        self.db.save_project(project)
+            except Exception as exc:
+                self._pending_retry_rollbacks[previous_job.id] = (previous_job, previous_project)
+                logger.warning("Could not restore project state during retry rollback for %s: %s", previous_job.id, redact(str(exc)))
+                if raise_on_db_error:
+                    raise
+                return
+            self._pending_retry_rollbacks.pop(previous_job.id, None)
+            if restored_job or not only_if_queued:
+                try:
+                    directory = self.settings.data_path / "jobs" / previous_job.id
+                    directory.mkdir(parents=True, exist_ok=True)
+                    temp = directory / "state.json.tmp"
+                    temp.write_text(previous_job.model_dump_json(by_alias=True, indent=2), encoding="utf-8")
+                    os.replace(temp, directory / "state.json")
+                except OSError as exc:
+                    logger.warning("Could not refresh state.json during retry rollback for %s: %s", previous_job.id, redact(str(exc)))
+
+    def _apply_pending_retry_rollback(self, job_id: str, *, raise_on_db_error: bool = True) -> None:
+        """Finish a deferred rollback if a prior rollback hit a transient SQLite failure."""
+        pending = self._pending_retry_rollbacks.get(job_id)
+        if not pending:
+            return
+        with self._queue_lock:
+            scheduled = job_id in self._queued_ids or job_id in self._running_ids
+        if scheduled:
+            self._pending_retry_rollbacks.pop(job_id, None)
+            return
+        previous_job, previous_project = pending
+        current = self.db.get_job(job_id)
+        if not current:
+            self._pending_retry_rollbacks.pop(job_id, None)
+            return
+        project = self.db.get_project(previous_job.project_id)
+        project_needs_restore = (
+            project is not None
+            and (project.latest_job_id is None or project.latest_job_id == previous_job.id)
+            and project.state == "queued"
+        )
+        if current.state != "queued" and not project_needs_restore:
+            self._pending_retry_rollbacks.pop(job_id, None)
+            return
+        self._restore_retry_snapshot(previous_job, previous_project, raise_on_db_error=raise_on_db_error, only_if_queued=True)
+
+    def reconcile_pending_retry_rollbacks(self, job_id: str | None = None) -> None:
+        """Best-effort flush of deferred retry rollbacks on read paths once SQLite recovers."""
+        if not self._pending_retry_rollbacks:
+            return
+        targets = [job_id] if job_id is not None else list(self._pending_retry_rollbacks)
+        for target_id in targets:
+            if target_id not in self._pending_retry_rollbacks:
+                continue
+            with self._queue_lock:
+                if target_id in self._queued_ids or target_id in self._running_ids:
+                    self._pending_retry_rollbacks.pop(target_id, None)
+                    continue
+            lock = self.job_locks[target_id]
+            if not lock.acquire(blocking=False):
+                continue
+            try:
+                with self._state_lock:
+                    self._apply_pending_retry_rollback(target_id, raise_on_db_error=False)
+            except Exception as exc:
+                logger.warning("Could not reconcile deferred retry rollback for %s: %s", target_id, redact(str(exc)))
+            finally:
+                lock.release()
 
     def _stage(self, job: Job, stage: str, label: str, progress: float, *, current: int = 0, total: int = 0, private: dict[str, Any] | None = None) -> None:
         job.state = "active"
@@ -1246,7 +1363,6 @@ class JobManager:
         job.progress = 100
         if failed:
             job.warnings.append(f"{len(failed)} {noun} failed independently and can be retried.")
-        self._save(job, private)
         if job.state in {"complete", "partial"}:
             self.complete_step(job, "ready", detail="Project ready" + (" (partial)" if failed else ""), private=private)
         else:
@@ -3015,7 +3131,7 @@ class JobManager:
                     "has_audio": bool(metadata["audio"]),
                     "muted": bool(private.get("muted", False)), "volume": float(private.get("volume", 1.0)),
                     "filter_preset": str(private.get("filter_preset", "none")), "filter_intensity": float(private.get("filter_intensity", 1.0)),
-                    "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": int(private.get("tint_opacity", 0)),
+                    "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": _private_tint_opacity(private.get("tint_opacity")),
                     "text_overlays": private.get("text_overlays", []),
                     # Keep transcript words available to render_clip so it can write
                     # downloadable SRT/VTT sidecars even when visual burn-in is off.
@@ -3259,7 +3375,7 @@ class JobManager:
                         else:
                             warning = f"Clip {clip.index}: Local captioning unavailable; exported without captions. ({detail})"
                         job.warnings.append(warning)
-                render_kwargs: dict[str, Any] = {"start": clip.start, "end": clip.end, "aspect": private["aspect_ratio"], "has_audio": has_audio, "settings": self.settings, "muted": bool(private.get("muted", False)), "volume": float(private.get("volume", 1.0)), "filter_preset": str(private.get("filter_preset", "none")), "filter_intensity": float(private.get("filter_intensity", 1.0)), "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": int(private.get("tint_opacity", 0)), "text_overlays": private.get("text_overlays", []), **_centered_partial_fill_kwargs(render, centered_partial_fill_eligible(job, private, metadata)), **_subscribe_render_kwargs(render, private.get("subscribe_animation"))}
+                render_kwargs: dict[str, Any] = {"start": clip.start, "end": clip.end, "aspect": private["aspect_ratio"], "has_audio": has_audio, "settings": self.settings, "muted": bool(private.get("muted", False)), "volume": float(private.get("volume", 1.0)), "filter_preset": str(private.get("filter_preset", "none")), "filter_intensity": float(private.get("filter_intensity", 1.0)), "tint_color": str(private.get("tint_color", "#d58a55")), "tint_opacity": _private_tint_opacity(private.get("tint_opacity")), "text_overlays": private.get("text_overlays", []), **_centered_partial_fill_kwargs(render, centered_partial_fill_eligible(job, private, metadata)), **_subscribe_render_kwargs(render, private.get("subscribe_animation"))}
                 if embed_subtitles:
                     render_kwargs["embed_subtitles"] = True
                 # Style is a rendering input even when there are no caption words;
@@ -3319,6 +3435,8 @@ class JobManager:
         finally:
             for lock in reversed(locks):
                 lock.release()
+            for job in jobs:
+                self.job_locks.pop(job.id, None)
         warnings: list[str] = []
         blobs_deleted = len(unreferenced_paths)
         for job in jobs:
@@ -3420,24 +3538,35 @@ class JobManager:
             retained += 1
             if retain_by_count and updated >= cutoff:
                 continue
-            lock = self.job_locks[job.id]
-            if not lock.acquire(blocking=False):
-                continue
-            try:
+            with self._state_lock:
+                with self._queue_lock:
+                    if job.id in self._queued_ids or job.id in self._running_ids:
+                        continue
                 current = self.db.get_job(job.id)
                 if not current or current.state not in terminal:
                     continue
+                lock = self.job_locks[job.id]
+                if not lock.acquire(blocking=False):
+                    continue
+            removed_workspace = False
+            try:
                 directory = confined(self.settings.data_path, "jobs", job.id)
                 if directory.is_symlink():
                     directory.unlink(missing_ok=True)
                     pruned += 1
+                    removed_workspace = True
                 elif directory.is_dir():
                     shutil.rmtree(directory)
                     pruned += 1
+                    removed_workspace = True
             except (OSError, ValueError) as exc:
                 logger.warning("Could not prune job workspace %s: %s", job.id, redact(str(exc)))
             finally:
                 lock.release()
+                if removed_workspace:
+                    # Terminal workspaces are never reprocessed; dropping the lock
+                    # keeps long-lived engines from retaining one entry per job id.
+                    self.job_locks.pop(job.id, None)
         return pruned
 
     async def control(self, job_id: str, action: str) -> Job:
@@ -3552,15 +3681,116 @@ class JobManager:
                 self._save(job, _check_deleting=False)
                 return job
         if action == "retry-failed":
-            for clip in job.clips:
-                if clip.state == "failed":
-                    clip.state, clip.error = "queued", None
-            job.state, job.stage_label, job.error = "queued", "Retrying failed outputs", None
-            preserve_voice = job.source_profile == "music" and job.music_audio_mode.value == "replace_music_keep_voice"
-            self._reset_steps_for_retry(job, recheck_boundaries=preserve_voice)
+            with self._queue_lock:
+                running = job.id in self._running_ids
+            lock = self.job_locks[job.id]
+            if running or not lock.acquire(blocking=False):
+                raise MediaError("This job is still finishing; wait a moment and retry")
+            try:
+                if self._project_is_deleting(job.project_id):
+                    raise ProjectDeletingError("This project is being deleted")
+                with self._state_lock:
+                    self._apply_pending_retry_rollback(job_id)
+                    job = self.db.get_job(job_id)
+                    if not job:
+                        raise KeyError(job_id)
+                    if job.state not in {"partial", "failed"}:
+                        raise MediaError("Only a finished job with failed outputs can be retried")
+                    has_retryable_work = (
+                        any(clip.state != "complete" for clip in job.clips)
+                        or job.stage == "failed"
+                        or any(step.status == "failed" for step in job.steps)
+                    )
+                    if job.state == "partial" and not has_retryable_work:
+                        raise MediaError("There are no failed outputs to retry")
+                    with self._queue_lock:
+                        already_queued = job.id in self._queued_ids
+                    if not already_queued and self.queue.full():
+                        raise QueueFullError("The local render queue is full. Wait for an active job or raise S6_MAX_QUEUED_JOBS.")
+                    previous_job = job.model_copy(deep=True)
+                    current_project = self.db.get_project(job.project_id)
+                    previous_project = current_project.model_copy(deep=True) if current_project else None
+                    for clip in job.clips:
+                        if clip.state in {"failed", "rendering"}:
+                            clip.state, clip.error = "queued", None
+                    job.state, job.stage_label, job.error = "queued", "Retrying failed outputs", None
+                    preserve_voice = job.source_profile == "music" and job.music_audio_mode.value == "replace_music_keep_voice"
+                    self._reset_steps_for_retry(job, recheck_boundaries=preserve_voice)
+                    # Persist before enqueue so workers see queued clips, and never
+                    # overwrite a concurrent worker's terminal checkpoint afterwards.
+                    try:
+                        self._save(job, _check_deleting=False)
+                    except Exception:
+                        self._restore_retry_snapshot(previous_job, previous_project)
+                        raise
+            finally:
+                lock.release()
+            try:
+                await self.enqueue(job.id)
+            except BaseException:
+                with self._queue_lock:
+                    still_scheduled = job.id in self._queued_ids or job.id in self._running_ids
+                if not still_scheduled:
+                    self._restore_retry_snapshot(previous_job, previous_project, raise_on_db_error=True)
+                raise
+            return self.db.get_job(job.id) or job
+        raise MediaError(f"Unknown job control action: {action}")
+
+    async def retry_clip(self, job_id: str, clip_id: str) -> Job:
+        job = self.db.get_job(job_id)
+        if not job:
+            raise KeyError(job_id)
+        if job.mode == "script":
+            raise RetiredScriptJobError("Legacy jobs are read-only and cannot be controlled")
+        if self._project_is_deleting(job.project_id):
+            raise ProjectDeletingError("This project is being deleted")
+        with self._queue_lock:
+            running = job.id in self._running_ids
+        lock = self.job_locks[job.id]
+        if running or not lock.acquire(blocking=False):
+            raise MediaError("This job is still finishing; wait a moment and retry")
+        try:
+            if self._project_is_deleting(job.project_id):
+                raise ProjectDeletingError("This project is being deleted")
+            with self._state_lock:
+                self._apply_pending_retry_rollback(job_id)
+                job = self.db.get_job(job_id)
+                if not job:
+                    raise KeyError(job_id)
+                clip = next((item for item in job.clips if item.id == clip_id), None)
+                if not clip:
+                    raise LookupError(clip_id)
+                if job.state not in {"partial", "failed"}:
+                    raise MediaError("Only a finished job with failed outputs can be retried")
+                if clip.state != "failed":
+                    raise MediaError("Only failed clips can be retried")
+                with self._queue_lock:
+                    already_queued = job.id in self._queued_ids
+                if not already_queued and self.queue.full():
+                    raise QueueFullError("The local processing queue is full. Try the clip retry again shortly.")
+                previous_job = job.model_copy(deep=True)
+                current_project = self.db.get_project(job.project_id)
+                previous_project = current_project.model_copy(deep=True) if current_project else None
+                clip.state, clip.error = "queued", None
+                job.state, job.stage_label, job.error = "queued", "Retrying one failed clip", None
+                preserve_voice = job.source_profile == "music" and job.music_audio_mode.value == "replace_music_keep_voice"
+                self._reset_steps_for_retry(job, recheck_boundaries=preserve_voice)
+                try:
+                    self._save(job, _check_deleting=False)
+                except Exception:
+                    self._restore_retry_snapshot(previous_job, previous_project)
+                    raise
+        finally:
+            lock.release()
+        try:
             await self.enqueue(job.id)
-        self._save(job)
-        return job
+        except BaseException:
+            with self._queue_lock:
+                still_scheduled = job.id in self._queued_ids or job.id in self._running_ids
+            if not still_scheduled:
+                self._restore_retry_snapshot(previous_job, previous_project, raise_on_db_error=True)
+            raise
+        return self.db.get_job(job.id) or job
 
     # DO-NOT-CHANGE: creates a NEW job reusing the same source; old job stays cancelled_kept
     def _switch_to_fast(self, job: Job) -> Job:
