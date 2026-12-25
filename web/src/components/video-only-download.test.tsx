@@ -148,4 +148,25 @@ describe("video-only download action", () => {
       vi.useRealTimers();
     }
   });
+
+  it("ignores an older poll response after a newer poll completes the task", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(createVideoOnlyDownload).mockResolvedValue(task());
+      let resolveOld!: (value: VideoDownloadTask) => void;
+      let resolveNew!: (value: VideoDownloadTask) => void;
+      vi.mocked(getVideoOnlyDownload)
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveNew = resolve; }));
+      render(<VideoOnlyDownload url={firstUrl} />);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Download video" })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
+      const complete = task({ state: "complete", phase: "complete", downloadUrl: "/signed.mp4" });
+      await act(async () => { resolveNew(complete); });
+      await act(async () => { resolveOld(task({ state: "active", phase: "downloading" })); });
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
