@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, LibraryFolder, Project } from "../types";
 import { WorkspaceView } from "./workspace-view";
@@ -12,11 +12,20 @@ vi.mock("../api", () => {
   return { readableError, getJob: vi.fn(), controlJob: vi.fn(), jobEventsUrl: vi.fn(() => ""), createZip: vi.fn(), retryClip: vi.fn(), setClipSelection: vi.fn(), listFolders: vi.fn().mockResolvedValue([]), changeProjectFolder: vi.fn() };
 });
 
-import { getJob, listFolders } from "../api";
+import { getJob, listFolders, retryClip } from "../api";
 const mockGetJob = vi.mocked(getJob);
 const mockListFolders = vi.mocked(listFolders);
+const mockRetryClip = vi.mocked(retryClip);
 
-vi.stubGlobal("EventSource", class { close() {} });
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  constructor() { FakeEventSource.instances.push(this); }
+  close() { this.closed = true; }
+}
+vi.stubGlobal("EventSource", FakeEventSource);
 
 const project: Project = {
   schemaVersion: 1, id: "p1", name: "Test", mode: "clip", style: "serious",
@@ -90,6 +99,8 @@ function renderView(job: Job = publishedJob) {
 
 describe("WorkspaceView – atomic output publication acceptance", () => {
   beforeEach(() => {
+    FakeEventSource.instances = [];
+    mockRetryClip.mockReset();
     mockListFolders.mockResolvedValue(folders);
   });
 
@@ -215,5 +226,55 @@ describe("WorkspaceView – atomic output publication acceptance", () => {
     expect(await screen.findByText("Cut 01")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Retry failed/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Retry clip/i })).not.toBeInTheDocument();
+  });
+
+  it("restarts live subscription after clicking Retry clip and applies completed SSE updates", async () => {
+    const queuedJob: Job = {
+      ...publishedJob,
+      state: "queued",
+      stage: "render",
+      stageLabel: "Retrying one failed clip",
+      clips: publishedJob.clips.map((clip) =>
+        clip.id === "c3" ? { ...clip, state: "queued", error: null } : clip,
+      ),
+    };
+    const completedJob: Job = {
+      ...publishedJob,
+      state: "complete",
+      stage: "complete",
+      stageLabel: "Complete",
+      clips: publishedJob.clips.map((clip) =>
+        clip.id === "c3"
+          ? {
+              ...clip,
+              state: "complete",
+              error: null,
+              libraryAssetId: "asset-3",
+              title: "Cut 03",
+              downloadUrl: "/api/v1/files/jobs/j1/clips/03.mp4",
+            }
+          : clip,
+      ),
+    };
+    mockRetryClip.mockResolvedValue(queuedJob);
+    renderView(publishedJob);
+    expect(await screen.findByText("Cut 03")).toBeInTheDocument();
+    const initialSources = FakeEventSource.instances.length;
+    expect(initialSources).toBeGreaterThanOrEqual(1);
+
+    mockGetJob.mockResolvedValue(queuedJob);
+    const retryBtn = tileOf("Cut 03").getByRole("button", { name: /Retry clip/i });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => expect(mockRetryClip).toHaveBeenCalledWith("j1", "c3"));
+    await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(initialSources));
+
+    const activeSource = FakeEventSource.instances[FakeEventSource.instances.length - 1];
+    act(() => {
+      activeSource.onmessage?.({ data: JSON.stringify(completedJob) });
+    });
+
+    await waitFor(() => expect(tileOf("Cut 03").getByText("Saved to Library")).toBeInTheDocument());
+    expect(tileOf("Cut 03").queryByRole("button", { name: /Retry clip/i })).not.toBeInTheDocument();
   });
 });
