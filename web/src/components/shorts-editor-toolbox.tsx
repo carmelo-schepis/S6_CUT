@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react";
 import { Film, Maximize2, Pause, Play, RotateCcw, SlidersHorizontal, Type, Volume2, VolumeX } from "lucide-react";
 import { formatDuration } from "./common";
 
@@ -56,6 +57,17 @@ type Props = {
 export function ShortsEditorToolbox(props: Props) {
   const playhead = props.outputDuration > 0 ? Math.max(0, Math.min(100, (props.currentTime - props.start) / props.outputDuration * 100)) : 0;
   const selectedOverlay = props.overlays.find((item) => item.id === props.selectedOverlayId);
+  const handleToolKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]") ?? []);
+    const index = tabs.indexOf(event.currentTarget);
+    const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
+      : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length
+        : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    tabs[next].click();
+    tabs[next].focus();
+  };
   const changeOverlay = (patch: Partial<ShortsTextOverlay>) => {
     if (!selectedOverlay) return;
     props.changeOverlays((items) => items.map((item) => item.id === selectedOverlay.id ? { ...item, ...patch } : item));
@@ -77,11 +89,11 @@ export function ShortsEditorToolbox(props: Props) {
 
   return <div className="shorts-editor-toolbox">
     <div className="shorts-tool-rail" role="tablist" aria-label="Editor tools">
-      <button type="button" role="tab" title="Media" aria-selected={props.activeTool === "media"} onClick={() => { props.setActiveTool("media"); props.setSelectedProperty("video"); props.setPropertiesOpen(true); }}><Film size={16} aria-hidden="true" /><span className="sr-only">Media</span></button>
-      <button type="button" role="tab" title="Filters" aria-selected={props.activeTool === "filters"} onClick={() => { props.setActiveTool("filters"); props.setSelectedProperty(null); }}><SlidersHorizontal size={16} aria-hidden="true" /><span className="sr-only">Filters</span></button>
-      <button type="button" role="tab" title="Text" aria-selected={props.activeTool === "text"} onClick={() => { props.setActiveTool("text"); props.setSelectedProperty(null); }}><Type size={16} aria-hidden="true" /><span className="sr-only">Text</span></button>
+      <button type="button" id="shorts-tool-media-tab" role="tab" aria-controls="shorts-tool-panel" tabIndex={props.activeTool === "media" ? 0 : -1} title="Media" aria-selected={props.activeTool === "media"} onKeyDown={handleToolKeyDown} onClick={() => { props.setActiveTool("media"); props.setSelectedProperty("video"); props.setPropertiesOpen(true); }}><Film size={16} aria-hidden="true" /><span className="sr-only">Media</span></button>
+      <button type="button" id="shorts-tool-filters-tab" role="tab" aria-controls="shorts-tool-panel" tabIndex={props.activeTool === "filters" ? 0 : -1} title="Filters" aria-selected={props.activeTool === "filters"} onKeyDown={handleToolKeyDown} onClick={() => { props.setActiveTool("filters"); props.setSelectedProperty(null); }}><SlidersHorizontal size={16} aria-hidden="true" /><span className="sr-only">Filters</span></button>
+      <button type="button" id="shorts-tool-text-tab" role="tab" aria-controls="shorts-tool-panel" tabIndex={props.activeTool === "text" ? 0 : -1} title="Text" aria-selected={props.activeTool === "text"} onKeyDown={handleToolKeyDown} onClick={() => { props.setActiveTool("text"); props.setSelectedProperty(null); }}><Type size={16} aria-hidden="true" /><span className="sr-only">Text</span></button>
     </div>
-    <section className="shorts-tool-pane" aria-label={`${props.activeTool === "media" ? "Media" : props.activeTool === "filters" ? "Filters" : "Text"} settings`}>
+    <section id="shorts-tool-panel" className="shorts-tool-pane" role="tabpanel" aria-labelledby={`shorts-tool-${props.activeTool}-tab`} tabIndex={0} aria-label={`${props.activeTool === "media" ? "Media" : props.activeTool === "filters" ? "Filters" : "Text"} settings`}>
       {props.activeTool === "media" && <div className="tool-settings-row">
         <strong>Media</strong>
         <label>Project name<input aria-label="Project name" value={props.projectName} maxLength={160} placeholder="Optional project name" onFocus={props.onHistoryGroupStart} onBlur={props.onHistoryGroupEnd} onChange={(event) => props.setProjectName(event.target.value)} /></label>
