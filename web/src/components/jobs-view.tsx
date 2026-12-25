@@ -23,7 +23,7 @@ export function dayLabel(iso: string, now = new Date()): string {
   const days = Math.round((start(now) - start(date)) / 86_400_000);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
-  return date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  return date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
 }
 
 export function groupByDay(jobs: Job[], now = new Date()): [string, Job[]][] {
