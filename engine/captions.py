@@ -87,13 +87,11 @@ def _luminance(rgb: tuple[float, float, float]) -> float:
 
 def contrast_ratio(foreground: str, background: str) -> float | None:
     fg, bg = _rgba(foreground), _rgba(background)
-    if not fg or not bg:
+    # A translucent color is composited over video content that varies by
+    # frame, so its contrast cannot be determined from the configured colors.
+    if not fg or not bg or fg[3] < 1 or bg[3] < 1:
         return None
-    alpha = fg[3] + bg[3] * (1 - fg[3])
-    if alpha <= 0:
-        return None
-    composite = tuple((fg[i] * fg[3] + bg[i] * bg[3] * (1 - fg[3])) / alpha for i in range(3))
-    low, high = sorted((_luminance(composite), _luminance((bg[0], bg[1], bg[2]))))
+    low, high = sorted((_luminance(fg[:3]), _luminance(bg[:3])))
     return (high + .05) / (low + .05)
 
 
