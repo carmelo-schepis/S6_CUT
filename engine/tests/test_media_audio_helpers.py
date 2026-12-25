@@ -39,6 +39,27 @@ def test_validate_audio_track_decodes_full_file_and_forwards_cancellation(settin
     assert kwargs == {"timeout": 241, "cancellation_callback": callback}
 
 
+def test_run_stops_process_when_cancellation_callback_raises(monkeypatch):
+    class Process:
+        returncode = None
+        def __init__(self, *args, **kwargs):
+            self.terminated = False
+        def poll(self):
+            return None if not self.terminated else 0
+        def terminate(self):
+            self.terminated = True
+        def wait(self, timeout=None):
+            return 0
+
+    process = Process()
+    monkeypatch.setattr(media.subprocess, "Popen", lambda *a, **k: process)
+    def fail():
+        raise RuntimeError("callback failed")
+    with pytest.raises(RuntimeError, match="callback failed"):
+        media.run(["fake"], cancellation_callback=fail)
+    assert process.terminated
+
+
 @pytest.mark.parametrize(("duration", "limit", "expected"), [(1, 1, 120), (0.1, None, 120), (4000, None, 7200)])
 def test_validate_audio_timeout_clamps(settings, tmp_path, monkeypatch, duration, limit, expected):
     monkeypatch.setattr(media, "probe_audio", lambda *_: {"duration": duration, "audio_codec": "mp3"})
