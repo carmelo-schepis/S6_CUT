@@ -114,7 +114,7 @@ def supervise(
     startup_limit = startup_budget_seconds(settings, source_seconds)
     saw_progress = False
     try:
-        while process.is_alive() or not events.empty():
+        while True:
             if heartbeat:
                 heartbeat()
             if cancelled and cancelled():
@@ -125,6 +125,11 @@ def supervise(
             try:
                 event = events.get(timeout=.1)
             except queue.Empty:
+                # Queue.empty() is not reliable across multiprocessing's
+                # feeder thread. Drain with get() after process exit instead
+                # of mistaking a just-flushed completion for a missing result.
+                if not process.is_alive():
+                    break
                 limit = settings.transcription_stall_seconds if saw_progress else startup_limit
                 if time.monotonic() - last_progress > limit:
                     process.terminate(); process.join(2)
