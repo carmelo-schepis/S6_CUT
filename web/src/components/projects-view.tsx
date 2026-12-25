@@ -131,7 +131,8 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
   useEffect(() => {
     void listFolders().then((next) => {
       setFolders(next);
-      const recent = localStorage.getItem(RECENT_FOLDER_KEY);
+      let recent: string | null = null;
+      try { recent = localStorage.getItem(RECENT_FOLDER_KEY); } catch { /* Storage can be unavailable in hardened browsers. */ }
       const fallback = next.find((folder) => folder.system || folder.name === "Unsorted") || next[0];
       setLibraryFolderId(next.some((folder) => folder.id === recent) ? recent! : fallback?.id || "");
     }).catch(() => undefined).finally(() => setFoldersLoaded(true));
@@ -200,7 +201,9 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
           ...(sourceProfile === "music" ? { musicPresentation: { version: 1 as const, subtitleTheme: musicTheme, ...(musicLyricAnimation !== "legacy" ? { lyricAnimation: musicLyricAnimation } : {}), ...(musicHookTextEnabled && musicHookFormat !== "plain" ? { hookTextFormat: musicHookFormat } : {}) }, musicTopText: musicHookTextEnabled ? musicTopText : "", musicLyricsLanguage: musicLyricsLanguage || undefined } : {}),
           ...(sourceProfile === "music" ? { musicTrackFile: musicTrackFile || undefined, musicTrackUrl: musicTrackUrl.trim() || undefined, musicTrackSpeed: Number(musicTrackSpeed), musicAudioMode, ...(musicAudioMode === "mix_original" || musicAudioMode === "replace_music_keep_voice" ? { musicSongGain: musicSongVolume / 100 } : {}) } : {}),
         });
-      if (libraryFolderId) localStorage.setItem(RECENT_FOLDER_KEY, libraryFolderId);
+      if (libraryFolderId) {
+        try { localStorage.setItem(RECENT_FOLDER_KEY, libraryFolderId); } catch { /* Storage is optional; project creation must still complete. */ }
+      }
       onCreated(result.project);
     } catch (cause) {
       setError(readableError(cause));
