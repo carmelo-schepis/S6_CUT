@@ -13,7 +13,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["html", { outputFolder: `${artifactRoot}/playwright-report`, open: "never" }], ["json", { outputFile: `${artifactRoot}/playwright-results.json` }]],
   use: {
-    baseURL: process.env.S6_ACCEPTANCE_URL || process.env.S6_MUSIC_ACCEPTANCE_URL || "http://127.0.0.1:8080",
+    baseURL: process.env.S6_ACCEPTANCE_URL || process.env.S6_MUSIC_ACCEPTANCE_URL || "http://127.0.0.1:18080",
     headless: true,
     trace: process.env.S6_ACCEPTANCE_TRACE === "1" ? "on" : process.env.S6_ACCEPTANCE_TRACE === "0" ? "off" : "retain-on-failure",
     video: process.env.S6_PLAYWRIGHT_VIDEO === "1" ? "on" : process.env.S6_PLAYWRIGHT_VIDEO === "0" ? "off" : "retain-on-failure",
