@@ -305,6 +305,24 @@ def test_suggestions_write_nothing_and_skip_user_titles(monkeypatch):
     assert "#Shorts" in requests[0]["system"]
 
 
+def test_suggestions_reject_title_matching_library_item_after_prompt_cap(monkeypatch):
+    db, manager, backfill = _library(Path(tempfile.mkdtemp(prefix="s6-seo-lib-")))
+    collision = "Zulu title buried beyond the avoid-title prompt cap"
+    for index in range(205):
+        db.save_asset(Asset(id=f"extra-{index:03d}", title=collision if index == 204 else f"Existing title {index}",
+                            media_type="video/mp4", filename=f"extra-{index}.mp4", content_hash=f"extra-hash-{index}"))
+
+    async def generate(messages, schema, **kwargs):
+        payload = json.loads(messages[1]["content"])
+        return {"clips": [{"clip_id": "legacy-asset-1", "title": collision, "description": "A grounded description."}]}, {"cost": 0.0001}
+
+    monkeypatch.setattr(manager.profiles, "openrouter_models", lambda *a, **k: _resolved([MODEL]))
+    monkeypatch.setattr(manager.profiles, "openrouter_json", generate)
+    result = asyncio.run(backfill.suggest(TitleSuggestionRequest(asset_ids=["legacy-asset-1"])))
+    assert not any(item.asset_id == "legacy-asset-1" for item in result.suggestions)
+    assert any(item.asset_id == "legacy-asset-1" and "unique title" in item.reason for item in result.skipped)
+
+
 def _explain_signature(manager: JobManager, texts: tuple[str, ...]) -> list[dict]:
     rows = [manager.rules.explain(text) for text in texts]
     return [{"score": row.score, "selected": row.selected.id if row.selected else None, "rejected": sorted(item["assetId"] for item in row.rejected)} for row in rows]

@@ -229,7 +229,9 @@ class TitleBackfill:
 
         target_ids = {target.asset.id for target in targets}
         avoid = sorted({asset.title for asset in all_assets if asset.id not in target_ids and asset.title})[:200]
-        used = {title.casefold() for title in avoid}
+        # Keep the prompt bounded, but enforce uniqueness against every Library
+        # title. Truncating ``avoid`` must not make later titles reusable.
+        used = {asset.title.casefold() for asset in all_assets if asset.id not in target_ids and asset.title}
         all_actual = True
         for offset in range(0, len(targets), BATCH_SIZE):
             batch = targets[offset:offset + BATCH_SIZE]
