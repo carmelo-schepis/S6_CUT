@@ -52,6 +52,8 @@ describe("downloader page", () => {
     await screen.findByText("No downloads yet");
     submit("https://example.com/watch?v=8xEuFQz4E4A");
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a valid HTTPS YouTube URL.");
+    expect(screen.getByLabelText("YouTube URL")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("YouTube URL")).toHaveAccessibleDescription("Enter a valid HTTPS YouTube URL.");
     expect(create).not.toHaveBeenCalled();
   });
 
