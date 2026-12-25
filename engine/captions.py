@@ -98,7 +98,8 @@ def contrast_ratio(foreground: str, background: str) -> float | None:
 
 
 def normalize_text(text: str) -> str:
-    return re.sub(r"\s+", " ", text.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join(re.sub(r"\s+", " ", line).strip() for line in lines).strip()
 
 
 def qa_cues(cues: list[dict[str, Any]], duration: float, *, aspect: str = "9:16", foreground: str = "#FFFFFF", background: str = "#000000", presentation: str | None = None, style: str | None = None) -> list[dict[str, Any]]:
