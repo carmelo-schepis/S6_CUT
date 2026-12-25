@@ -92,8 +92,8 @@ manager = JobManager(db, rules, profiles, settings)
 title_backfill = TitleBackfill(db, profiles, lambda job, private: manager._save(job, private))
 video_downloads = VideoDownloadManager(settings, signer)
 creation_times: defaultdict[str, deque[float]] = defaultdict(deque)
-# Idle creation-rate clients are pruned in bulk once tracking grows past this cap.
-_CREATION_RATE_TRACKED_CLIENT_CAP = 1024
+# Earliest time.monotonic() at which idle clients are next dropped from creation_times.
+_next_creation_sweep = 0.0
 
 
 install_uvicorn_access_log_redaction()
@@ -142,14 +142,13 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
 
 
 def _prune_idle_creation_clients(now: float) -> None:
-    """Drop expired per-client creation buckets so distinct IPs cannot grow memory without bound."""
-    if len(creation_times) < _CREATION_RATE_TRACKED_CLIENT_CAP:
+    """Forget clients with no creation in the last minute, scanning at most once a minute."""
+    global _next_creation_sweep
+    if now < _next_creation_sweep:
         return
-    for key, bucket in list(creation_times.items()):
-        while bucket and bucket[0] < now - 60:
-            bucket.popleft()
-        if not bucket:
-            creation_times.pop(key, None)
+    _next_creation_sweep = now + 60
+    for key in [key for key, bucket in creation_times.items() if not bucket or bucket[-1] < now - 60]:
+        del creation_times[key]
 
 
 def _rate_limit(request: Request) -> None:

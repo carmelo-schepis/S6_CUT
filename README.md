@@ -108,7 +108,7 @@ Open <http://localhost:8080>. To stop without deleting state:
 docker compose down
 ```
 
-The web gateway uses the address set by `S6_PORT`. The FastAPI engine uses the Compose network and publishes a debug port at <http://localhost:8001> with API docs at `/api/docs`. Keep the debug port restricted to the host. For remote access, put the web gateway behind an authenticated HTTPS reverse proxy or VPN.
+The web gateway uses the address set by `S6_PORT`. The FastAPI engine uses the Compose network and publishes a debug port at <http://localhost:8001> with API docs at `/api/docs`. Keep the debug port restricted to the host. For remote access, put the web gateway behind an authenticated HTTPS reverse proxy or VPN. The gateway ignores client addresses reported by a proxy, so everyone behind the same proxy shares the limit of 10 project creations per minute.
 
 ### Update an existing installation
 
