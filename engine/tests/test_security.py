@@ -197,6 +197,15 @@ def test_nginx_conf_omits_query_string_from_access_log() -> None:
     assert "add_header Content-Security-Policy " in nginx_conf
 
 
+def test_nginx_conf_does_not_pass_on_client_supplied_forwarded_addresses() -> None:
+    """The engine trusts private addresses, so a LAN client's own X-Forwarded-For
+    would pick its creation-limit key and let it bypass the limit."""
+    import re
+
+    nginx_conf = (Path(__file__).resolve().parents[2] / "docker" / "nginx.conf").read_text(encoding="utf-8")
+    assert re.findall(r"^\s*proxy_set_header\s+X-Forwarded-For\s+([^;]+);", nginx_conf, re.MULTILINE) == ["$remote_addr"]
+
+
 def test_paths_and_filenames_are_confined(tmp_path) -> None:
     assert safe_filename("../../my clip?.mp4") == "my-clip-.mp4"
     with pytest.raises(ValueError):
