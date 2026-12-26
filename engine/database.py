@@ -102,7 +102,7 @@ class Database:
         applied_versions = {row[0] for row in db.execute("SELECT version FROM schema_migrations")}
         if version < 1:
             db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(1,?)", (now_iso(),))
-        if version < 2:
+        if version < 2 or 2 not in applied_versions:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS library_folders (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL,
@@ -135,7 +135,7 @@ class Database:
                 db.execute(f"UPDATE {table} SET library_folder_id=? WHERE library_folder_id IS NULL", (UNSORTED_FOLDER_ID,))
             db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(2,?)", (stamp,))
             version = 2
-        if version < 3:
+        if version < 3 or 3 not in applied_versions:
             stamp = now_iso()
             db.execute("DROP INDEX IF EXISTS assets_hash_idx")
             db.execute("DROP INDEX IF EXISTS assets_automatic_origin_idx")
@@ -175,7 +175,7 @@ class Database:
                 db.execute("INSERT OR IGNORE INTO media_blob_refs(blob_id,ref_type,ref_id,created_at) VALUES(?,?,?,?)", (blob_id, "asset", row["id"], stamp))
             db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(3,?)", (stamp,))
             version = 3
-        if version < 4:
+        if version < 4 or 4 not in applied_versions:
             stamp = now_iso()
             columns = {row[1] for row in db.execute("PRAGMA table_info(library_folders)")}
             if "deleted" not in columns:
