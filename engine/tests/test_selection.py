@@ -138,6 +138,19 @@ def test_short_source_fallback_returns_candidate_below_requested_minimum() -> No
     assert picked[0].end - picked[0].start < 20
 
 
+def test_ordinary_spoken_end_does_not_disqualify_selection_as_credits() -> None:
+    from engine.selection import candidate_quality
+
+    words = [
+        {"text": text, "start": index * 0.5, "end": index * 0.5 + 0.4}
+        for index, text in enumerate([
+            "We", "will", "never", "know", "how", "this", "story", "will", "end.",
+        ])
+    ]
+    assert candidate_quality(words) == (True, "", False)
+    assert select_candidates(words, "serious", 1, 3, 10)
+
+
 
 def _music_block(parts: list[str], word: float = .6, gap: float = .05, pause: float = 1.2) -> list[dict[str, Any]]:
     words: list[dict[str, Any]] = []
