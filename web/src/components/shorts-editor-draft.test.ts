@@ -16,6 +16,8 @@ describe("Shorts Editor draft records", () => {
     expect(isShortsEditorDraft({ ...draft, version: 2 })).toBe(false);
     expect(isShortsEditorDraft({ ...draft, snapshot: { edit: {}, overlays: [] } })).toBe(false);
     expect(isShortsEditorDraft({ ...draft, source: { mode: "file", name: "source.mp4" } })).toBe(false);
+    expect(isShortsEditorDraft({ ...draft, snapshot: { ...draft.snapshot, edit: { ...draft.snapshot.edit, start: Number.NaN } } })).toBe(false);
+    expect(isShortsEditorDraft({ ...draft, savedBaseline: { ...draft.savedBaseline, overlays: [{ id: "bad", text: "x" }] } })).toBe(false);
   });
 
   it("requires the reselected local file to match its saved identity", () => {
