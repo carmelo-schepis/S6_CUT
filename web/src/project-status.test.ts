@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Job, Project } from "./types";
-import { workspaceActivity } from "./project-status";
+import { canRetryClip, canRetryFailedOutputs, workspaceActivity } from "./project-status";
 
 const project: Project = {
   schemaVersion: 1,
@@ -124,4 +124,54 @@ describe("workspace activity derivation", () => {
       job({ id: "history", state: "complete", clips: [clip("queued"), clip("queued", 2)] }),
     ])).toEqual({ liveJobCount: 1, remainingClips: 2, activeJobCount: 1, isProcessing: true });
   });
+});
+
+describe("retry eligibility matches engine guards", () => {
+  it("allows bulk and single-clip retry on partial/failed jobs with failed clips", () => {
+    const failedClip = clip("failed", 2);
+    const partial = job({ state: "partial", stage: "complete", clips: [clip("complete", 1), failedClip] });
+    const failed = job({ state: "failed", stage: "failed", clips: [failedClip] });
+    expect(canRetryFailedOutputs(partial)).toBe(true);
+    expect(canRetryFailedOutputs(failed)).toBe(true);
+    expect(canRetryClip(partial, failedClip)).toBe(true);
+    expect(canRetryClip(failed, failedClip)).toBe(true);
+  });
+
+  it("allows bulk retry on partial jobs interrupted by an outer error without failed clips", () => {
+    const incompletePartial = job({ state: "partial", stage: "failed", clips: [clip("complete", 1), clip("queued", 2)] });
+    const finalizationPartial = job({ state: "partial", stage: "failed", clips: [clip("complete", 1)] });
+    const cleanPartial = job({ state: "partial", stage: "complete", clips: [clip("complete", 1)] });
+    expect(canRetryFailedOutputs(incompletePartial)).toBe(true);
+    expect(canRetryFailedOutputs(finalizationPartial)).toBe(true);
+    expect(canRetryFailedOutputs(cleanPartial)).toBe(false);
+  });
+
+  it("allows bulk retry on failed jobs without failed clips unless they are import-only retries", () => {
+    expect(canRetryFailedOutputs(job({ state: "failed", stage: "probe", clips: [], canRetryImport: false }))).toBe(true);
+    expect(canRetryFailedOutputs(job({ state: "failed", stage: "source", clips: [], canRetryImport: true }))).toBe(false);
+    expect(canRetryFailedOutputs(job({
+      state: "failed",
+      stage: "source",
+      clips: [],
+      canRetryImport: false,
+      downloadProgress: { phase: "failed", downloadedBytes: 1024, lastProgressAt: "2026-01-01T00:00:00Z", resumable: true },
+    }))).toBe(false);
+    expect(canRetryFailedOutputs(job({
+      state: "failed",
+      stage: "failed",
+      clips: [clip("failed", 1)],
+      canRetryImport: true,
+      downloadProgress: { phase: "complete", downloadedBytes: 1024, lastProgressAt: "2026-01-01T00:00:00Z", resumable: false },
+    }))).toBe(true);
+  });
+
+  it.each(["cancelled_kept", "active", "queued", "paused", "stalled", "recovered", "complete"] as const)(
+    "hides bulk and single-clip retry on %s jobs even when a clip failed",
+    (state) => {
+      const failedClip = clip("failed", 2);
+      const item = job({ state, clips: [clip("complete", 1), failedClip] });
+      expect(canRetryFailedOutputs(item)).toBe(false);
+      expect(canRetryClip(item, failedClip)).toBe(false);
+    },
+  );
 });

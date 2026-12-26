@@ -868,12 +868,38 @@ def test_retention_prunes_only_old_terminal_workspaces() -> None:
         directory.mkdir(parents=True)
         (directory / "state.json").write_text("{}")
 
+    test_manager.job_locks[recent.id]
+    test_manager.job_locks[old.id]
+    assert len(test_manager.job_locks) == 2
+
     assert test_manager.prune_retained_jobs() == 1
     assert (tmp_path / "jobs" / recent.id).is_dir()
     assert not (tmp_path / "jobs" / old.id).exists()
+    assert recent.id in test_manager.job_locks
+    assert old.id not in test_manager.job_locks
     # Retention removes transient work, not the durable project/job history.
     assert test_db.get_job(recent.id) is not None
     assert test_db.get_job(old.id) is not None
+
+
+def test_deleted_projects_drop_job_lock_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    tmp_path = _tmpdir()
+    test_db, test_manager, _, _ = _cluster(tmp_path)
+    project = Project(
+        id="lock-drop-project", name="Lock drop", mode="clip", style="educational",
+        state="complete", source_name="source.mp4", source_kind="upload", requested_count=1,
+    )
+    job = Job(
+        id="lock-drop-job", project_id=project.id, mode="clip", processing_mode="fast",
+        state="complete", stage="complete", stage_label="Ready", progress=100, style="educational",
+    )
+    test_db.save_project(project)
+    test_db.save_job(job, {"aspect_ratio": "9:16"})
+    test_manager.job_locks[job.id]
+
+    asyncio.run(test_manager.delete_project(project.id))
+    assert test_db.get_job(job.id) is None
+    assert job.id not in test_manager.job_locks
 
 
 def test_clip_without_recoverable_media_reports_no_download_link() -> None:

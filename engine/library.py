@@ -30,6 +30,19 @@ def _metadata_duration(value: object) -> float | None:
     return duration
 
 
+def _metadata_dimension(value: object) -> int | None:
+    """Return a positive pixel dimension for Library metadata, else None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number <= 0 or not number.is_integer():
+        return None
+    return int(number)
+
+
 def _parse_active_date(value: str | None) -> date | None:
     """Parse YYYY-MM-DD asset activity bounds; None when unset or corrupt."""
     if not value:
@@ -42,6 +55,16 @@ def _parse_active_date(value: str | None) -> date | None:
 
 def normalize(value: str) -> str:
     return " ".join(TOKEN_RE.findall(value.casefold()))
+
+
+def _normalized_phrase_in_query(phrase: str, query: str) -> bool:
+    """Match multi-word phrases as substrings; single tokens as whole query words."""
+    normalized = normalize(phrase)
+    if not normalized:
+        return False
+    if " " in normalized:
+        return normalized in query
+    return normalized in query.split()
 
 
 def _normalized_tag_in_query(tag: str, query: str) -> bool:
@@ -119,8 +142,8 @@ class LibraryRules:
             origin=origin, folder_id=folder_id, source_project_id=project_id,
             source_job_id=job_id, source_clip_id=clip_id,
             duration_seconds=_metadata_duration(values.get("duration")),
-            width=int(values["width"]) if values.get("width") is not None else None,
-            height=int(values["height"]) if values.get("height") is not None else None,
+            width=_metadata_dimension(values.get("width")),
+            height=_metadata_dimension(values.get("height")),
             tags=tags or [], triggers=triggers or [], policy=policy,
             licence=licence,
         )
@@ -190,7 +213,7 @@ class LibraryRules:
             phrases = [*asset.triggers, *asset.aliases]
             exact = [phrase for phrase in phrases if normalize(phrase) and normalize(phrase) in query]
             tag_hits = [tag for tag in asset.tags if _normalized_tag_in_query(tag, query)]
-            title_hit = normalize(asset.title) in query and bool(normalize(asset.title))
+            title_hit = _normalized_phrase_in_query(asset.title, query)
             score = len(exact) * 45 + len(tag_hits) * 12 + (20 if title_hit else 0)
             if score > 0:
                 score += {"required": 35, "prefer": 18, "neutral": 0}.get(asset.policy, 0)

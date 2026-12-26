@@ -1,0 +1,49 @@
+# Runs the installer regression tests. Docker, TrueNAS and HTTP are faked, so
+# nothing is installed or started. This includes the check that
+# truenas/s6-cut.yaml still matches compose.yaml.
+name: Installer tests
+
+on:
+  push:
+    branches: [main]
+  # No paths filter: the tests are quick, and a skipped check can't be required.
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: installers (Linux and TrueNAS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Without Compose the TrueNAS tests skip themselves, which would look like a pass.
+      - name: Require Docker Compose
+        run: docker compose version
+
+      - name: Installer tests
+        run: python3 -m unittest discover -s tests/installers -v
+
+      - name: Installer QA regressions
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s tests/qa -p "test_installer_*.py" -v
+
+  windows:
+    name: installer (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Windows PowerShell 5.1, which the installer supports, not PowerShell 7.
+      - name: Installer tests
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/installers/test-windows-installer.ps1
