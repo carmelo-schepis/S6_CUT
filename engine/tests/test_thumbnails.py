@@ -145,6 +145,41 @@ def test_thumbnail_requests_share_one_inflight_extraction(tmp_path: Path, monkey
     asyncio.run(run())
 
 
+def test_cancelled_thumbnail_wait_does_not_cancel_shared_extraction(tmp_path: Path, monkeypatch) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def fake_extract(source: Path, target: Path, duration: float | None, ffmpeg: str) -> Path:
+        started.set()
+        await release.wait()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\xff\xd8" + b"x" * 1100)
+        return target
+
+    monkeypatch.setattr(thumbnails, "_extract", fake_extract)
+    blob = "d" * 64
+
+    async def run() -> None:
+        abandoned = asyncio.create_task(
+            thumbnails.get_thumbnail(tmp_path, blob, "blobs/source.mp4", 2, "ffmpeg"),
+        )
+        await started.wait()
+        remaining = asyncio.create_task(
+            thumbnails.get_thumbnail(tmp_path, blob, "blobs/source.mp4", 2, "ffmpeg"),
+        )
+        await asyncio.sleep(0)
+        abandoned.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await abandoned
+        assert not remaining.done()
+        release.set()
+        result = await remaining
+        assert result.is_file()
+        assert not thumbnails._flights
+
+    asyncio.run(run())
+
+
 def test_cancelled_thumbnail_wait_clears_failed_inflight_task(tmp_path: Path, monkeypatch) -> None:
     """A cancelled client must not pin a finished flight entry that blocks retries."""
     attempts = 0

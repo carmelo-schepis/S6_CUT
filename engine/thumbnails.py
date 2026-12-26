@@ -140,4 +140,6 @@ async def get_thumbnail(data_path: Path, blob_id: str, source_relative: str, dur
         task = asyncio.create_task(_extract(source, target, duration, ffmpeg))
         _flights[relative] = task
         task.add_done_callback(lambda _completed: _drop_flight(relative, task))
-    return await task
+    # A request may be cancelled when its client disconnects. Do not let that
+    # cancellation propagate into the shared extraction needed by other callers.
+    return await asyncio.shield(task)
