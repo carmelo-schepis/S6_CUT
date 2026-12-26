@@ -108,7 +108,7 @@ Open <http://localhost:8080>. To stop without deleting state:
 docker compose down
 ```
 
-The web gateway uses the address set by `S6_PORT`. The FastAPI engine uses the Compose network and publishes a debug port at <http://localhost:8001> with API docs at `/api/docs`. Keep the debug port restricted to the host. For remote access, put the web gateway behind an authenticated HTTPS reverse proxy or VPN.
+The web gateway uses the address set by `S6_PORT`. The FastAPI engine uses the Compose network and publishes a debug port at <http://localhost:8001> with API docs at `/api/docs`. Keep the debug port restricted to the host. For remote access, put the web gateway behind an authenticated HTTPS reverse proxy or VPN. The gateway ignores client addresses reported by a proxy, so everyone behind the same proxy shares the limit of 10 project creations per minute.
 
 ### Update an existing installation
 
@@ -177,10 +177,12 @@ Copy `.env.example` to `.env`. Important values:
 | `S6_WHISPER_COMPUTE_TYPE` | `int8` | Whisper compute type: `int8`, `int8_float16`, `float16`, `float32`, or `auto` |
 | `S6_WHISPER_BEAM_SIZE` | `1` | Whisper beam size (1–8); lower beams decode faster on CPU |
 | `S6_WHISPER_WORD_TIMESTAMPS` | `true` | Enable word-level timestamps required for caption rendering |
+| `S6_MUSIC_WHISPER_BEAM_SIZE` | `5` | Music transcription beam size (1–8); larger beams can improve decoding at higher CPU cost |
 | `S6_JOB_WORKERS` | `1` | CPU/RAM-heavy concurrent jobs; start with one |
 | `S6_MAX_QUEUED_JOBS` | `4` | Bounded pending queue |
 | `S6_MAX_UPLOAD_BYTES` | `20000000000` | Streamed source-size ceiling |
 | `S6_MAX_SOURCE_SECONDS` | `14400` | Four-hour duration ceiling |
+| `S6_MAX_LONG_SOURCE_SECONDS` | `28800` | Eight-hour duration ceiling for long-form sources |
 | `S6_JOB_RETENTION_DAYS` | `30` | Operator retention target |
 | `S6_MAX_RETAINED_JOBS` | `100` | Maximum number of retained jobs (minimum 5) |
 | `S6_MEDIA_URL_TTL_SECONDS` | `900` | Signed media/download-link lifetime |
