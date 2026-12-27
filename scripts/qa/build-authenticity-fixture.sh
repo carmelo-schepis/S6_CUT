@@ -18,9 +18,9 @@ mkdir -p "$W/parts"
 
 # --- Section definitions -----------------------------------------------------
 # label | background colour | accent colour | cue frequency | narration
-# Narration deliberately avoids the tokens the deterministic planner treats as
-# credit-roll markers (end, credit(s), cast, starring, directed, written,
-# copyright, produced, fin) so real candidates are not rejected as title cards.
+# Narration deliberately avoids sentences the deterministic planner treats as
+# title cards or credits ("The end.", "Directed by ...") so real candidates are
+# not rejected. See TITLE_CARD_SENTENCE in engine/selection.py.
 set_section() {
   case "$1" in
     1) LABEL="SECTION A - OPENING";     BG=0x123A6B; FG=0x6FA8FF; CUE=440

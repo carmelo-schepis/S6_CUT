@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from engine.selection import _score, _score_music, select_candidates
+from engine.selection import _score, _score_music, candidate_quality, select_candidates
 
 
 def fixture_words() -> list[dict[str, object]]:
@@ -149,6 +149,53 @@ def test_ordinary_spoken_end_does_not_disqualify_selection_as_credits() -> None:
     ]
     assert candidate_quality(words) == (True, "", False)
     assert select_candidates(words, "serious", 1, 3, 10)
+
+
+def _spoken(text: str) -> list[dict[str, object]]:
+    return [
+        {"text": word, "start": index * 0.5, "end": index * 0.5 + 0.4}
+        for index, word in enumerate(text.split())
+    ]
+
+
+@pytest.mark.parametrize("line", [
+    "We finished by the end of the day.",
+    "The end result was better than expected.",
+    "The ending surprised everyone.",
+    "The end of part one was my favourite.",
+    "Credit cards are expensive.",
+    "The cast was great in this one.",
+    "I have written three books.",
+    "The factory produced ten cars.",
+    "It was directed by Nolan and written by his brother.",
+    "Copyright law is complicated.",
+    "Our product is coming soon to stores near you.",
+])
+def test_credit_vocabulary_inside_ordinary_speech_stays_eligible(line: str) -> None:
+    for text in (line, f"Here is why this works. {line} That is all."):
+        assert candidate_quality(_spoken(text)) == (True, "", False)
+
+
+@pytest.mark.parametrize("line", [
+    "The End.",
+    "END.",
+    "THE, END.",
+    "End of part one.",
+    "End credits.",
+    "Cast and crew.",
+    "Fin.",
+    "Written and directed by Jane Doe.",
+    "Directed by Jane Doe Produced by Acme Starring Tom.",
+    "Starring Tom and Ann.",
+    "A film by Jane Doe.",
+    "Presented by Acme.",
+    "Previously on Lost.",
+    "Coming soon.",
+    "Copyright 2024 Acme.",
+])
+def test_title_card_sentences_are_rejected_wherever_they_appear(line: str) -> None:
+    for text in (line, line.rstrip("."), f"Here is why this works. {line} That is all."):
+        assert candidate_quality(_spoken(text)) == (False, "Likely title card or credit roll", False)
 
 
 
