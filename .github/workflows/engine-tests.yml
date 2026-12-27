@@ -1,0 +1,51 @@
+# Runs the engine test suite inside the engine image, because the caption goldens
+# are pinned to its FFmpeg and fonts. `npm run check:supported` does the same locally.
+name: Engine tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - engine/**
+      - docker/**
+      - scripts/**
+      - tests/fixtures/**
+      - web/public/fonts/**
+      - third_party_provenance.json
+      - .dockerignore
+      - .github/workflows/engine-tests.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engine:
+    name: engine tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Reuses the layers images.yml caches on main.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: engine/Dockerfile
+          load: true
+          tags: s6-cut-engine:test
+          cache-from: type=gha,scope=engine-amd64
+
+      - name: Engine tests
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo s6-cut-engine:test sh -c '
+            python -m venv --system-site-packages /tmp/venv &&
+            /tmp/venv/bin/python -m pip install -q -r engine/requirements-dev.txt &&
+            /tmp/venv/bin/python -m pytest engine/tests -q -p no:cacheprovider --durations=10'
