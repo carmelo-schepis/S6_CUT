@@ -229,7 +229,7 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await page.getByRole("button", { name: /Create 5 (?:short )?clips/ }).click();
   const youtubeJobId = ((await (await youtubeCreated).json()) as { job: { id: string } }).job.id;
   await expect(page.getByRole("button", { name: /Stop & keep/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/download|import|source/i).first()).toBeVisible();
+  await expect(page.locator("#main-content").getByText(/download|import|source/i).filter({ visible: true }).first()).toBeVisible();
   const firstStop = controlResponse("stop-keep");
   await page.getByRole("button", { name: /Stop & keep/ }).click();
   await expectControlsYoutubeJob(firstStop, "stop-keep");
