@@ -48,10 +48,12 @@ def test_manifest_covers_existing_candidates_and_common_complete_sequences() -> 
 def test_find_emoji_sequences_scans_long_plain_text_in_bounded_time() -> None:
     """Smart-speech planning scans full cue text; plain transcripts must not devolve into O(n×manifest)."""
     text = "caption " * 125_000
-    started = time.perf_counter()
+    # CPU time, so other work on the machine does not count. The indexed scan needs
+    # about 0.5s; checking every manifest sequence at each character needs over 5s.
+    started = time.process_time()
     assert find_emoji_sequences(text) == []
-    elapsed = time.perf_counter() - started
-    assert elapsed < 0.55, f"emoji scan took {elapsed:.3f}s on {len(text)} code units"
+    elapsed = time.process_time() - started
+    assert elapsed < 1.5, f"emoji scan used {elapsed:.3f}s of CPU on {len(text)} code units"
 
 
 def test_sequences_are_matched_whole_and_unsupported_text_is_retained(tmp_path: Path) -> None:
