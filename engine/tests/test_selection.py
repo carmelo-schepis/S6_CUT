@@ -165,6 +165,7 @@ def _spoken(text: str) -> list[dict[str, object]]:
     "The end of part one was my favourite.",
     "Credit cards are expensive.",
     "The cast was great in this one.",
+    "Cast iron pans last forever.",
     "I have written three books.",
     "The factory produced ten cars.",
     "It was directed by Nolan and written by his brother.",
@@ -183,6 +184,9 @@ def test_credit_vocabulary_inside_ordinary_speech_stays_eligible(line: str) -> N
     "End of part one.",
     "End credits.",
     "Cast and crew.",
+    "Cast: Jane Doe, John Smith.",
+    "End credits: Jane Doe, John Smith.",
+    "Directed by: Jane Doe.",
     "Fin.",
     "Written and directed by Jane Doe.",
     "Directed by Jane Doe Produced by Acme Starring Tom.",
@@ -191,6 +195,7 @@ def test_credit_vocabulary_inside_ordinary_speech_stays_eligible(line: str) -> N
     "Presented by Acme.",
     "Previously on Lost.",
     "Coming soon.",
+    "Coming soon: the sequel.",
     "Copyright 2024 Acme.",
 ])
 def test_title_card_sentences_are_rejected_wherever_they_appear(line: str) -> None:

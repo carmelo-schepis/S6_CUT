@@ -17,8 +17,8 @@ ENERGY_WORDS = {"amazing", "incredible", "crazy", "shocking", "love", "hate", "w
 # Matched against one whole sentence, never a word inside it: "The End." is a title
 # card, "by the end of the day" is speech.
 TITLE_CARD_SENTENCE = re.compile(
-    r"(?:the )?end(?: of (?:part|chapter|episode|act|season|volume)(?: \w+)?)?"
-    r"|(?:(?:the|end|closing|opening) )*credits|(?:the )?cast(?: and crew)?|fin|coming soon|copyright"
+    r"(?:(?:the )?end(?: of (?:part|chapter|episode|act|season|volume)(?: \w+)?)?"
+    r"|(?:(?:the|end|closing|opening) )*credits|(?:the )?cast(?: and crew)?|fin|coming soon|copyright)(?::.*)?"
     r"|(?:(?:(?:written|directed|produced) (?:and )?)+by|starring|a film by|presented by|previously on"
     r"|copyright (?:c )?(?:by|\d{4}))\b.*"
 )
@@ -117,7 +117,7 @@ def candidate_quality(words: list[dict[str, Any]], minimum_speech_density: float
     if density < minimum_speech_density:
         return False, "Extremely sparse speech", False
     if any(
-        TITLE_CARD_SENTENCE.fullmatch(" ".join(re.findall(r"[\w'-]+", sentence)))
+        TITLE_CARD_SENTENCE.fullmatch(" ".join(re.findall(r"[\w'-]+:?", sentence)))
         for sentence in re.split(r"[.!?][\"')\]]*\s", text.casefold())
     ):
         return False, "Likely title card or credit roll", False
