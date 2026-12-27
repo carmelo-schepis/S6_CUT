@@ -1,8 +1,18 @@
 # S6_cut
 
+<p align="center">
+  <a href="https://www.cs4.dev/s6_cut"><img src="docs/images/readme-hero.webp" alt="S6_cut, the open-source video studio" width="100%"></a>
+</p>
+
 S6_cut is a free, open-source, local-first video studio. Drop a long video or paste an authorised YouTube URL, choose Funny, Serious, Educational, or Hype, and receive independent vertical shorts with local word-timed captions.
 
 There is no S6_cut account, credit system, watermark, artificial usage limit, or mandatory hosted application backend. The web gateway and private media engine run on hardware you control.
+
+<p align="center">
+  <img src="docs/images/readme-library.webp" alt="The S6_cut Library on an iPad and an iPhone, showing a grid of finished clips" width="100%">
+</p>
+
+<sub>Demo clips were trimmed and reframed from <a href="https://studio.blender.org/projects/spring/pages/about/">Spring</a> (© Blender Foundation | cloud.blender.org/spring, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) and <a href="https://commons.wikimedia.org/wiki/File:Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm">Caminandes 3: Llamigos</a> (© Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>).</sub>
 
 ## Local-only access on Linux
 
@@ -152,6 +162,10 @@ The production web UI is an installable Progressive Web App. When served through
 When a new application bundle is available, S6_cut shows **A new S6_cut version is ready**. Choose **Update app** to activate it; updates do not interrupt an active render automatically.
 
 ### Caption styles
+
+<p align="center">
+  <img src="docs/images/readme-caption-styles.webp" alt="The four caption styles side by side: Funny, Serious, Educational, and Hype" width="100%">
+</p>
 
 Clip captions use the selected Funny, Serious, Educational, or Hype style. The engine renders these presets with the bundled Anton, Archivo Black, and Barlow display faces inside the engine image; it does not depend on a host machine having those fonts installed. Funny uses Archivo Black, Serious and Educational use Barlow, and Hype uses Anton. If a bundled face cannot be resolved at engine startup, the engine logs the requested and substituted font family instead of silently treating the fallback as the selected style. The font files and their SIL Open Font License notices are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and `third_party_provenance.json`.
 
