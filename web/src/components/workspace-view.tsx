@@ -6,6 +6,7 @@ import { jobSchema, type Clip, type Job, type LibraryAsset, type LibraryFolder, 
 import { Button, EmptyState, Field, IconButton, Progress, Skeleton, StatusBadge, WarningList, formatBytes, formatDimensions, formatDuration, resolveOutputAspectRatio, useSingleFlight } from "./common";
 import { jobFacts } from "../status-format";
 import { editorialStyleLabel } from "../editorial-styles";
+import { canRetryClip, canRetryFailedOutputs } from "../project-status";
 import { isTerminalJob, ProcessingState } from "./processing-state";
 import { LazyVideoThumbnail } from "./lazy-video-thumbnail";
 import { ProcessChecklist } from "./process-checklist";
@@ -549,11 +550,16 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
     if (field === "title") setMetadataTitle(value);
     else setMetadataDescription(value);
   };
-  const retryOneClip = async (clip: Clip) => {
-    if (!job || clip.state !== "failed") return;
+  const retryOneClip = (clip: Clip) => singleFlight(async () => {
+    if (!job || !canRetryClip(job, clip)) return;
     setBusy(true);
-    try { storeJobIfCurrent(await retryClip(job.id, clip.id)); } catch (cause) { setError(readableError(cause)); } finally { setBusy(false); }
-  };
+    try {
+      const next = await retryClip(job.id, clip.id);
+      if (!storeJobIfCurrent(next)) return;
+      if (!isTerminalJob(next)) setSubscriptionNonce((value) => value + 1);
+      await onProjectUpdated();
+    } catch (cause) { setError(readableError(cause)); } finally { setBusy(false); }
+  });
 
   const changeFolder = async (folderId: string) => {
     if (!project || folderId === project.libraryFolderId) return;
@@ -628,7 +634,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
         {project.mode === "clip" && job && ["active", "queued", "recovered"].includes(job.state) && <Button disabled={busy} onClick={() => act("pause")}><Pause size={15} /> Pause</Button>}
         {project.mode === "clip" && job && ["active", "queued", "recovered", "paused"].includes(job.state) && <Button disabled={busy} onClick={() => act("stop-keep")}><Square size={14} /> Stop & keep</Button>}
         {project.mode === "clip" && job?.state === "paused" && <Button disabled={busy} onClick={() => act("resume")}><Play size={15} /> Resume</Button>}
-        {project.mode === "clip" && job && job.clips.some((clip) => clip.state === "failed") && <Button disabled={busy} onClick={() => act("retry-failed")}><RefreshCw size={15} /> Retry failed</Button>}
+        {project.mode === "clip" && canRetryFailedOutputs(job) && (job?.state === "partial" || job?.clips.some((clip) => clip.state === "failed")) && <Button disabled={busy} onClick={() => act("retry-failed")}><RefreshCw size={15} /> Retry failed</Button>}
         {project.mode === "clip" && job?.canRetryImport && <Button disabled={busy} onClick={() => act("retry-import")}><RefreshCw size={15} /> Retry import</Button>}
         <Button variant="primary" disabled={!selectedIds.length || busy} onClick={exportSelected}><Download size={15} /> Download ZIP <span className="button-count">{selectedIds.length}</span></Button>
       </div>
@@ -732,7 +738,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
       <div className="board-header"><div><strong>{project.mode === "clip" ? "Clip board" : "Legacy visual timeline"}</strong><span>{!jobLoaded ? "Loading…" : project.mode === "clip" ? `${job?.clips.length || 0} planned · ${job?.clips.filter((clip) => clip.state === "complete").length || 0} ready${savedCount ? ` · ${savedCount} saved to Library` : ""}` : `${job?.beats.length || 0} visual beats`}</span></div>{project.mode === "clip" && <div className="board-filters" role="group" aria-label="Filter clips">{([["all", "All", "All clips"], ["selected", "Selected", "Selected clips"], ["failed", "Failed", "Failed clips"]] as const).map(([filter, label, accessibleLabel]) => <button key={filter} type="button" className={boardFilter === filter ? "active" : ""} aria-label={accessibleLabel} aria-pressed={boardFilter === filter} onClick={() => setBoardFilter(filter)}>{label}</button>)}</div>}</div>
       {project.mode === "clip" ? <div className="clip-board">{boardClips.map((clip) => <article key={clip.id} data-clip-id={clip.id} className={`clip-tile ${selectedClipId === clip.id ? "active" : ""} ${clip.state}`} onClick={() => setSelectedClipId(clip.id)}>
         <div className="clip-thumb"><span className="clip-number">{String(clip.index).padStart(2, "0")}</span>{clip.state === "complete" ? <><ClipThumb clip={clip} /><span className="score-ring">{clip.score ? Math.round(clip.score.total) : "–"}</span></> : clip.state === "failed" ? <AlertTriangle size={24} /> : <RefreshCw size={24} className="spin" />}</div>
-        <div className="clip-tile-body"><strong className="clip-title" title={clip.title || `Cut ${String(clip.index).padStart(2, "0")}`}>{clip.title || `Cut ${String(clip.index).padStart(2, "0")}`}</strong><span className="clip-line" title={clip.youtubeDescription || clip.openingLine || undefined}>{clip.youtubeDescription || clip.openingLine || "Candidate clip"}</span><span className="clip-meta">{formatDuration(clip.duration)} · {formatDimensions(outputAspectRatio, clip.width, clip.height)} · {folderName(clip.folderId, folders, project)}</span>{clip.state === "complete" && clip.libraryAssetId && <span className="saved-badge"><Check size={11} /> Saved to Library</span>}{clip.state === "failed" && project.mode === "clip" ? <Button disabled={busy} onClick={(event) => { event.stopPropagation(); void retryOneClip(clip); }}><RefreshCw size={12} /> Retry clip</Button> : <div className="clip-actions"><Button className="clip-action" disabled={clip.state !== "complete"} onClick={(event) => { event.stopPropagation(); selectClipForPreview(clip); }}><Eye size={12} /> Preview</Button>{clip.state === "complete" && clip.downloadUrl && <a className="button button-secondary clip-action" href={clip.downloadUrl} download onClick={(event) => event.stopPropagation()}><Download size={12} /> Download</a>}<label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={clip.selected} disabled={clip.state !== "complete"} onChange={() => toggleClip(clip)} /> Include in export</label></div>}</div>
+        <div className="clip-tile-body"><strong className="clip-title" title={clip.title || `Cut ${String(clip.index).padStart(2, "0")}`}>{clip.title || `Cut ${String(clip.index).padStart(2, "0")}`}</strong><span className="clip-line" title={clip.youtubeDescription || clip.openingLine || undefined}>{clip.youtubeDescription || clip.openingLine || "Candidate clip"}</span><span className="clip-meta">{formatDuration(clip.duration)} · {formatDimensions(outputAspectRatio, clip.width, clip.height)} · {folderName(clip.folderId, folders, project)}</span>{clip.state === "complete" && clip.libraryAssetId && <span className="saved-badge"><Check size={11} /> Saved to Library</span>}{project.mode === "clip" && canRetryClip(job, clip) ? <Button disabled={busy} onClick={(event) => { event.stopPropagation(); void retryOneClip(clip); }}><RefreshCw size={12} /> Retry clip</Button> : <div className="clip-actions"><Button className="clip-action" disabled={clip.state !== "complete"} onClick={(event) => { event.stopPropagation(); selectClipForPreview(clip); }}><Eye size={12} /> Preview</Button>{clip.state === "complete" && clip.downloadUrl && <a className="button button-secondary clip-action" href={clip.downloadUrl} download onClick={(event) => event.stopPropagation()}><Download size={12} /> Download</a>}<label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={clip.selected} disabled={clip.state !== "complete"} onChange={() => toggleClip(clip)} /> Include in export</label></div>}</div>
       </article>)}{!boardClips.length && (jobLoaded ? <div className="board-placeholder" role="status">{job?.clips.length ? boardFilter === "failed" ? "No failed clips." : boardFilter === "selected" ? "No selected clips." : "No clips match this filter." : "Candidates appear here after local transcription and selection."}</div> : <><Skeleton rows={3} className="skeleton-tile" /><Skeleton rows={3} className="skeleton-tile" /><Skeleton rows={3} className="skeleton-tile" /></>)}</div>
         : <div className="beat-board">{job?.beats.map((beat, index) => <article key={beat.id} className="beat-tile"><div className="beat-visual"><span>{String(index + 1).padStart(2, "0")}</span><Sparkles size={22} /></div><div><strong>{beat.concept}</strong><p>{beat.text}</p><span>{formatDuration(beat.start)}–{formatDuration(beat.end)} · {beat.source} · {Math.round(beat.confidence * 100)}%</span></div><StatusBadge state={beat.source === "library" ? "ready" : "fallback"} label={beat.ruleState || beat.source} /></article>)}</div>}
     </section>

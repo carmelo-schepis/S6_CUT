@@ -77,6 +77,15 @@ def test_shorts_look_filters_apply_selected_intensity(preset: str, expected: str
     assert _shorts_grade_filter(preset, 0.5, "#d58a55", 20) == expected
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_shorts_grade_filter_rejects_non_finite_intensity(bad: float) -> None:
+    """Corrupt private JSON must not emit nan literals into FFmpeg filter graphs."""
+    expected = _shorts_grade_filter("warm", 1.0, "#d58a55", 0)
+    result = _shorts_grade_filter("warm", bad, "#d58a55", 0)
+    assert result == expected
+    assert "nan" not in result.casefold()
+
+
 def test_text_overlay_ass_escaping_position_timing_and_bounds(tmp_path) -> None:
     ass = tmp_path / "overlays.ass"
     ass.write_text("[Events]\n", encoding="utf-8")
