@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from engine.config import Settings
-from engine import media
+from engine import child_process, media
 from engine.media import MediaError, TranscriptionCancelled
 
 
@@ -26,6 +28,99 @@ def test_run_with_cancellation_drains_large_child_output():
     )
     assert len(result.stdout) == 200000
     assert len(result.stderr) == 200000
+
+
+@pytest.fixture
+def children(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen]:
+    """Every child started during the test, so its exit can be asserted."""
+    started: list[subprocess.Popen] = []
+    popen = subprocess.Popen
+
+    def record(*args, **kwargs):
+        started.append(popen(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(media.subprocess, "Popen", record)
+    return started
+
+
+def _failing_check() -> bool:
+    raise RuntimeError("database is locked")
+
+
+SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
+
+
+def test_run_with_cancellation_keeps_only_the_end_of_huge_output():
+    result = media.run(
+        [sys.executable, "-c", "import sys; sys.stderr.write('y' * 3_000_000 + 'last line')"],
+        timeout=20, cancellation_callback=lambda: False,
+    )
+    assert len(result.stderr) == child_process.OUTPUT_TAIL_BYTES
+    assert result.stderr.endswith("ylast line")
+
+
+def test_run_with_cancellation_reports_the_error_despite_invalid_utf8():
+    script = r"import sys; sys.stderr.buffer.write(b'\xff\xfe tag\r\nreal error\n'); sys.exit(1)"
+    with pytest.raises(MediaError, match="real error"):
+        media.run([sys.executable, "-c", script], timeout=20, cancellation_callback=lambda: False)
+
+
+def test_run_does_not_count_paused_time_towards_the_timeout():
+    pauses = [2.5]
+
+    def paused_once() -> bool:
+        if pauses:
+            time.sleep(pauses.pop())
+        return False
+
+    result = media.run([sys.executable, "-c", "print('done')"], timeout=2, cancellation_callback=paused_once)
+    assert result.stdout == "done\n"
+
+
+@pytest.mark.parametrize(("timeout", "callback", "error"), [
+    (20, lambda: True, TranscriptionCancelled),
+    (0.3, lambda: False, MediaError),
+    (20, _failing_check, RuntimeError),
+])
+def test_run_leaves_no_child_behind(children, timeout, callback, error):
+    with pytest.raises(error):
+        media.run(SLEEP, timeout=timeout, cancellation_callback=callback)
+    assert [child.poll() is not None for child in children] == [True]
+
+
+def test_run_leaves_no_child_behind_when_output_cannot_be_read(children, monkeypatch):
+    def no_threads(_stream):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(media, "TailReader", no_threads)
+    with pytest.raises(RuntimeError, match="new thread"):
+        media.run(SLEEP, timeout=20, cancellation_callback=lambda: False)
+    assert [child.poll() is not None for child in children] == [True]
+
+
+def test_cancelled_download_that_ignores_sigterm_is_still_reported_as_cancelled(children, settings, tmp_path):
+    ready = tmp_path / "ready"
+    script = f"import pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); pathlib.Path({str(ready)!r}).touch(); time.sleep(30)"
+    with pytest.raises(TranscriptionCancelled):
+        media._run_ytdlp_download([sys.executable, "-c", script], tmp_path, settings, cancellation_callback=ready.exists)
+    assert [child.poll() is not None for child in children] == [True]
+
+
+def test_cancelled_download_also_stops_the_converter_it_started(settings, tmp_path):
+    ready, survived = tmp_path / "ready", tmp_path / "survived"
+    converter = f"import pathlib, time; pathlib.Path({str(ready)!r}).touch(); time.sleep(1); pathlib.Path({str(survived)!r}).touch()"
+    script = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {converter!r}], capture_output=True)"
+    with pytest.raises(TranscriptionCancelled):
+        media._run_ytdlp_download([sys.executable, "-c", script], tmp_path, settings, cancellation_callback=ready.exists)
+    time.sleep(1.5)
+    assert not survived.exists()
+
+
+def test_download_leaves_no_child_behind_when_the_cancellation_check_fails(children, settings, tmp_path):
+    with pytest.raises(RuntimeError, match="database is locked"):
+        media._run_ytdlp_download(SLEEP, tmp_path, settings, cancellation_callback=_failing_check)
+    assert [child.poll() is not None for child in children] == [True]
 
 
 def test_validate_audio_track_decodes_full_file_and_forwards_cancellation(settings, tmp_path, monkeypatch):
