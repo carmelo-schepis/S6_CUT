@@ -297,6 +297,32 @@ describe("ShortsEditorView", () => {
     expect(aspect).toHaveValue("16:9"); // native text editing keeps the shortcut
   });
 
+  it("ignores Escape and undo while a dialog is open on top", async () => {
+    vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);
+    render(<ShortsEditorView onJobCreated={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Library/ }));
+    fireEvent.change(await screen.findByLabelText("Library video"), { target: { value: asset.id } });
+    await screen.findByRole("heading", { level: 2, name: asset.title });
+    const aspect = await screen.findByLabelText("Aspect ratio");
+    fireEvent.change(aspect, { target: { value: "1:1" } });
+    const toggle = document.querySelector("[data-property-toggle]")!;
+    const expanded = toggle.getAttribute("aria-expanded");
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.append(dialog);
+    fireEvent.keyDown(dialog, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(aspect).toHaveValue("1:1");
+    expect(toggle).toHaveAttribute("aria-expanded", expanded);
+
+    dialog.remove();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(aspect).toHaveValue("9:16");
+    expect(toggle).not.toHaveAttribute("aria-expanded", expanded);
+  });
+
   it("commits a canceled text drag as one grouped undo action", async () => {
     vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);
     render(<ShortsEditorView onJobCreated={vi.fn()} />);

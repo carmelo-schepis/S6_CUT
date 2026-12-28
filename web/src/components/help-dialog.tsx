@@ -51,6 +51,12 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const dialog = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const lastPressed = useRef<Node | null>(null);
+  // App passes a new callback on every render, and it re-renders on each poll.
+  // Read through a ref so that never re-runs the focus effect below, which
+  // would pull focus back to Close while someone is tabbing through Help.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
 
   useEffect(() => {
     if (!open) return;
@@ -59,22 +65,51 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
     document.body.style.overflow = "hidden";
     closeButton.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+      if (event.key === "Escape") { event.preventDefault(); onCloseRef.current(); return; }
+      if (event.key === " " && document.activeElement instanceof HTMLVideoElement && dialog.current?.contains(document.activeElement)) {
+        // WebKit scrolls on Space instead of pausing the focused preview, while
+        // Chromium's player toggles by itself even when the key is cancelled.
+        // Take the key before it reaches the player so it toggles exactly once.
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        const video = document.activeElement;
+        if (video.paused) void video.play().catch(() => undefined);
+        else video.pause();
+        return;
+      }
       if (event.key !== "Tab" || !dialog.current) return;
-      const focusable = Array.from(dialog.current.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter((element) => !element.hasAttribute("disabled"));
+      const focusable = Array.from(dialog.current.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, video[controls], [tabindex]:not([tabindex='-1'])")).filter((element) => !element.hasAttribute("disabled"));
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      const active = document.activeElement;
+      if (dialog.current.contains(active)) {
+        // A preview is one stop: Chromium hides every key pressed on a player's
+        // inner buttons from the page, so Escape could not close Help from there.
+        if (active === (event.shiftKey ? first : last) || active instanceof HTMLVideoElement) {
+          event.preventDefault();
+          const next = focusable.indexOf(active as HTMLElement) + (event.shiftKey ? -1 : 1);
+          focusable.at(next % focusable.length)?.focus();
+        }
+        return;
+      }
+      // Pressing plain text leaves focus on <body>. Carry on from that text, as
+      // the browser would, but wrap instead of leaving the dialog.
+      event.preventDefault();
+      const from = active === document.body && dialog.current.contains(lastPressed.current) ? lastPressed.current : null;
+      const direction = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+      const beyond = from ? focusable.filter((element) => from.compareDocumentPosition(element) & direction) : [];
+      if (event.shiftKey) (beyond.at(-1) ?? last).focus();
+      else (beyond[0] ?? first).focus();
     };
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
       opener.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   const goTo = (id: HelpSection) => {
@@ -84,7 +119,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
   };
 
   return <div className="help-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="help-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="help-dialog-title">
+    <div className="help-dialog" ref={dialog} onPointerDown={(event) => { lastPressed.current = event.target as Node; }} role="dialog" aria-modal="true" aria-labelledby="help-dialog-title">
       <header className="help-header"><div className="help-header-main"><div className="help-header-mark" aria-hidden="true"><BookOpen size={18} /></div><div className="help-header-copy"><span className="help-header-eyebrow">S6 Cut guide</span><h1 id="help-dialog-title">S6 Cut Help</h1><p>Make local, reviewable cuts without losing track of what the engine is doing.</p></div></div><button ref={closeButton} className="icon-button help-close" onClick={onClose} aria-label="Close S6 Cut Help"><X size={18} /></button></header>
       <div className="help-body">
         <nav className="help-nav" aria-label="Help sections"><strong>On this page</strong>{sections.map((section) => <button key={section.id} aria-current={activeSection === section.id ? "location" : undefined} className={activeSection === section.id ? "active" : ""} onClick={() => goTo(section.id)}>{section.label}<ArrowRight size={13} /></button>)}</nav>

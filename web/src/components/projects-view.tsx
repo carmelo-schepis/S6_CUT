@@ -163,7 +163,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
       try {
         const parsed = new URL(url.trim());
         const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
-        if (parsed.protocol !== "https:" || !["youtube.com", "m.youtube.com", "youtu.be"].includes(hostname)) {
+        if (parsed.protocol !== "https:" || !["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].includes(hostname)) {
           return setError("Only public HTTPS YouTube URLs are supported.");
         }
       } catch {

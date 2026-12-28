@@ -89,8 +89,9 @@ class CaptionDownload(ApiModel):
 
 class CaptionCue(ApiModel):
     id: str
-    start: float = Field(ge=0)
-    end: float = Field(gt=0)
+    # Strict: lax coercion would turn JSON true into 1.0 before caption QA sees it.
+    start: float = Field(ge=0, strict=True)
+    end: float = Field(gt=0, strict=True)
     text: str = Field(min_length=1, max_length=500)
     confidence: float | None = Field(default=None, ge=0, le=1)
     warnings: list[str] = Field(default_factory=list)
