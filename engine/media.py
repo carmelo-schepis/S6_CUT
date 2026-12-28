@@ -11,6 +11,7 @@ import subprocess
 import struct
 import selectors
 import threading
+import tempfile
 import time
 import unicodedata
 import wave
@@ -388,24 +389,26 @@ def run(command: list[str], *, cwd: Path | None = None, timeout: int = 3600, can
         if cancellation_callback is None:
             result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False)
         else:
-            process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            started = time.monotonic()
-            while process.poll() is None:
-                if cancellation_callback():
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
+            with tempfile.TemporaryFile(mode="w+t") as stdout_file, tempfile.TemporaryFile(mode="w+t") as stderr_file:
+                process = subprocess.Popen(command, cwd=cwd, stdout=stdout_file, stderr=stderr_file, text=True)
+                started = time.monotonic()
+                while process.poll() is None:
+                    if cancellation_callback():
+                        process.terminate()
+                        try:
+                            process.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                        raise TranscriptionCancelled("Media operation cancelled")
+                    if time.monotonic() - started > timeout:
                         process.kill()
                         process.wait()
-                    raise TranscriptionCancelled("Media operation cancelled")
-                if time.monotonic() - started > timeout:
-                    process.kill()
-                    process.wait()
-                    raise MediaError(f"{Path(command[0]).name} timed out")
-                time.sleep(.05)
-            stdout, stderr = process.communicate()
-            result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+                        raise MediaError(f"{Path(command[0]).name} timed out")
+                    time.sleep(.05)
+                stdout_file.seek(0)
+                stderr_file.seek(0)
+                result = subprocess.CompletedProcess(command, process.returncode, stdout_file.read(), stderr_file.read())
     except TranscriptionCancelled:
         raise
     except (OSError, subprocess.TimeoutExpired) as exc:
