@@ -66,6 +66,16 @@ def emoji_manifest() -> dict[str, str]:
     return {sequence: str(entry["relativePath"]) for sequence, entry in _manifest().items()}
 
 
+@lru_cache(maxsize=1)
+def _emoji_sequence_buckets() -> dict[str, tuple[str, ...]]:
+    """Manifest sequences grouped by first code unit, longest first within each bucket."""
+    buckets: dict[str, list[str]] = {}
+    for sequence in sorted(_manifest(), key=len, reverse=True):
+        if sequence:
+            buckets.setdefault(sequence[0], []).append(sequence)
+    return {character: tuple(values) for character, values in buckets.items()}
+
+
 def find_emoji_sequences(text: str) -> list[tuple[int, int, str, Path]]:
     """Find manifest sequences intact, preferring the longest complete match.
 
@@ -75,12 +85,14 @@ def find_emoji_sequences(text: str) -> list[tuple[int, int, str, Path]]:
     """
     if not isinstance(text, str) or not text:
         return []
-    sequences = sorted(_manifest(), key=len, reverse=True)
+    buckets = _emoji_sequence_buckets()
     found: list[tuple[int, int, str, Path]] = []
     index = 0
     consumed_end = -1
     while index < len(text):
-        match = next((sequence for sequence in sequences if text.startswith(sequence, index)), None)
+        first = text[index:index + 1]
+        candidates = buckets.get(first, ())
+        match = next((sequence for sequence in candidates if text.startswith(sequence, index)), None)
         # Never split an unlisted grapheme into a supported base component.
         # In particular, keep unsupported modifier/ZWJ/variation-selector
         # combinations intact rather than rasterizing only their first codepoint.

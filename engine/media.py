@@ -11,6 +11,7 @@ import subprocess
 import struct
 import selectors
 import threading
+import tempfile
 import time
 import unicodedata
 import wave
@@ -388,24 +389,26 @@ def run(command: list[str], *, cwd: Path | None = None, timeout: int = 3600, can
         if cancellation_callback is None:
             result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False)
         else:
-            process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            started = time.monotonic()
-            while process.poll() is None:
-                if cancellation_callback():
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
+            with tempfile.TemporaryFile(mode="w+t") as stdout_file, tempfile.TemporaryFile(mode="w+t") as stderr_file:
+                process = subprocess.Popen(command, cwd=cwd, stdout=stdout_file, stderr=stderr_file, text=True)
+                started = time.monotonic()
+                while process.poll() is None:
+                    if cancellation_callback():
+                        process.terminate()
+                        try:
+                            process.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                        raise TranscriptionCancelled("Media operation cancelled")
+                    if time.monotonic() - started > timeout:
                         process.kill()
                         process.wait()
-                    raise TranscriptionCancelled("Media operation cancelled")
-                if time.monotonic() - started > timeout:
-                    process.kill()
-                    process.wait()
-                    raise MediaError(f"{Path(command[0]).name} timed out")
-                time.sleep(.05)
-            stdout, stderr = process.communicate()
-            result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+                        raise MediaError(f"{Path(command[0]).name} timed out")
+                    time.sleep(.05)
+                stdout_file.seek(0)
+                stderr_file.seek(0)
+                result = subprocess.CompletedProcess(command, process.returncode, stdout_file.read(), stderr_file.read())
     except TranscriptionCancelled:
         raise
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -2006,8 +2009,23 @@ def _ass_escape(value: str) -> str:
     return safe.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}").replace("\r\n", r"\N").replace("\r", r"\N").replace("\n", r"\N")
 
 
+def _grade_filter_amount(value: object, *, default: float = 1.0) -> float:
+    """Clamp persisted look intensity, rejecting non-finite job JSON values.
+
+    Naive ``max(0.0, min(1.0, value))`` leaves ``float('nan')`` in the chain so
+    FFmpeg receives filters such as ``colorbalance=rs=nan``.
+    """
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(number):
+        return default
+    return max(0.0, min(1.0, number))
+
+
 def _shorts_grade_filter(preset: str, intensity: float, tint_color: str, tint_opacity: int) -> str:
-    amount = max(0.0, min(1.0, float(intensity)))
+    amount = _grade_filter_amount(intensity)
     if preset == "warm":
         return f"colorbalance=rs={.05 * amount:.3f}:gs={.015 * amount:.3f}:bs={-.03 * amount:.3f}"
     if preset == "cool":
