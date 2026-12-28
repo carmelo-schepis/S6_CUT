@@ -35,9 +35,20 @@ test.describe("Help keyboard use", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Close S6 Cut Help" })).toBeFocused();
     // Each player is one stop, so Escape is never lost to its inner buttons.
-    await dialog.locator("video").first().focus();
-    await page.keyboard.press("Tab");
-    await expect(dialog.locator("video").nth(1)).toBeFocused();
+    await dialog.getByRole("button", { name: "Troubleshooting", exact: true }).focus();
+    const videos = dialog.locator("video");
+    for (let index = 0; index < 4; index += 1) {
+      await page.keyboard.press("Tab");
+      await expect(videos.nth(index)).toBeFocused();
+    }
+    // Previews start themselves while loading, so let the last one settle first.
+    await expect.poll(() => videos.last().evaluate((video: HTMLVideoElement) => video.readyState === 4 && !video.paused)).toBe(true);
+    await page.waitForTimeout(300);
+    const paused = () => videos.last().evaluate((video: HTMLVideoElement) => video.paused);
+    await page.keyboard.press("Space");
+    await expect.poll(paused).toBe(true);
+    await page.keyboard.press("Space");
+    await expect.poll(paused).toBe(false);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   });

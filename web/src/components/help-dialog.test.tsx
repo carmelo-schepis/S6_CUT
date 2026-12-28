@@ -138,6 +138,38 @@ describe("HelpDialog", () => {
     expect(screen.getByRole("button", { name: "Troubleshooting" })).toHaveFocus();
   });
 
+  it("pauses and resumes the focused preview with Space", () => {
+    render(<HelpDialog open onClose={close} />);
+    makeVideosFocusable();
+    const video = document.querySelector("video")!;
+    let paused = false;
+    Object.defineProperty(video, "paused", { get: () => paused });
+    const pause = vi.spyOn(video, "pause").mockImplementation(() => { paused = true; });
+    const play = vi.spyOn(video, "play").mockImplementation(async () => { paused = false; });
+    const player = vi.fn();
+    video.addEventListener("keydown", player);
+    video.focus();
+    // false means the key was cancelled, so the browser cannot toggle or scroll as well.
+    expect(fireEvent.keyDown(video, { key: " " })).toBe(false);
+    expect(player).not.toHaveBeenCalled();
+    expect(pause).toHaveBeenCalledTimes(1);
+    // Holding the key repeats it; that must not toggle again.
+    expect(fireEvent.keyDown(video, { key: " ", repeat: true })).toBe(false);
+    expect(play).not.toHaveBeenCalled();
+    fireEvent.keyDown(video, { key: " " });
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a preview once, so a later stall does not undo a pause", () => {
+    render(<HelpDialog open onClose={close} />);
+    const video = document.querySelector("video")!;
+    const play = vi.spyOn(video, "play").mockResolvedValue(undefined);
+    fireEvent(video, new Event("loadeddata"));
+    expect(play).toHaveBeenCalledTimes(1);
+    fireEvent(video, new Event("canplay"));
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
   it("continues Tab from the text that was pressed, and wraps at either end", () => {
     render(<HelpDialog open onClose={close} />);
     makeVideosFocusable();

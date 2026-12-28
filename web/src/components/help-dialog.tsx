@@ -66,6 +66,18 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
     closeButton.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); onCloseRef.current(); return; }
+      if (event.key === " " && document.activeElement instanceof HTMLVideoElement && dialog.current?.contains(document.activeElement)) {
+        // WebKit scrolls on Space instead of pausing the focused preview, while
+        // Chromium's player toggles by itself even when the key is cancelled.
+        // Take the key before it reaches the player so it toggles exactly once.
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        const video = document.activeElement;
+        if (video.paused) void video.play().catch(() => undefined);
+        else video.pause();
+        return;
+      }
       if (event.key !== "Tab" || !dialog.current) return;
       const focusable = Array.from(dialog.current.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, video[controls], [tabindex]:not([tabindex='-1'])")).filter((element) => !element.hasAttribute("disabled"));
       if (!focusable.length) return;
@@ -75,7 +87,6 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
       if (dialog.current.contains(active)) {
         // A preview is one stop: Chromium hides every key pressed on a player's
         // inner buttons from the page, so Escape could not close Help from there.
-        // Space still plays and pauses the focused preview.
         if (active === (event.shiftKey ? first : last) || active instanceof HTMLVideoElement) {
           event.preventDefault();
           const next = focusable.indexOf(active as HTMLElement) + (event.shiftKey ? -1 : 1);
@@ -92,10 +103,10 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
       if (event.shiftKey) (beyond.at(-1) ?? last).focus();
       else (beyond[0] ?? first).focus();
     };
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
       opener.current?.focus();
     };
   }, [open]);

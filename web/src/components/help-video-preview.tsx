@@ -10,6 +10,9 @@ export function HelpVideoPreview({ name, src }: { name: string; src: string }) {
     const player = video.current;
     if (!player) return;
 
+    // canplay fires again after every stall, so only the first data starts
+    // playback; otherwise a stall would undo a pause.
+    const playable = () => { if (active) setState("ready"); };
     const ready = () => {
       if (!active) return;
       setState("ready");
@@ -25,7 +28,7 @@ export function HelpVideoPreview({ name, src }: { name: string; src: string }) {
     };
 
     player.addEventListener("loadeddata", ready);
-    player.addEventListener("canplay", ready);
+    player.addEventListener("canplay", playable);
     player.addEventListener("error", failed);
     if (player.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) ready();
     try { player.load(); } catch { failed(); }
@@ -33,7 +36,7 @@ export function HelpVideoPreview({ name, src }: { name: string; src: string }) {
     return () => {
       active = false;
       player.removeEventListener("loadeddata", ready);
-      player.removeEventListener("canplay", ready);
+      player.removeEventListener("canplay", playable);
       player.removeEventListener("error", failed);
       player.pause();
     };
