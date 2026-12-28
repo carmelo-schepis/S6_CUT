@@ -108,6 +108,15 @@ describe("Projects create flow", () => {
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ contentFormat: "long", aspectRatio: "16:9" })));
   });
 
+  it("accepts HTTPS YouTube Music links as the project source", async () => {
+    mockCreateClipJob.mockResolvedValue({ project, job: undefinedJob });
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://music.youtube.com/watch?v=fixture" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
+    await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ url: "https://music.youtube.com/watch?v=fixture" })));
+  });
+
   it.each([1, 37, 500])("shows %i as the requested high-volume count and in Create", (value) => {
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
