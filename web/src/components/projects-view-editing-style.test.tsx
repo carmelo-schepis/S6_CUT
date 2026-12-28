@@ -13,7 +13,7 @@ vi.mock("../api", () => ({
 import { createClipJob } from "../api";
 
 /** Opens every collapsed option row, as a customer would to reach its controls. */
-const openOptions = () => screen.queryAllByRole("button").filter((button) => button.classList.contains("create-option-toggle") && button.getAttribute("aria-expanded") === "false").forEach((button) => fireEvent.click(button));
+const openOptions = () => document.querySelectorAll('.create-option-toggle[aria-expanded="false"]').forEach((button) => fireEvent.click(button));
 
 const health: Health = {
   status: "ready", version: "test", database: true, ffmpeg: true, ffprobe: true, whisper: true,
