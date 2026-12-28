@@ -107,6 +107,16 @@ def test_cancelled_download_that_ignores_sigterm_is_still_reported_as_cancelled(
     assert [child.poll() is not None for child in children] == [True]
 
 
+def test_cancelled_download_also_stops_the_converter_it_started(settings, tmp_path):
+    ready, survived = tmp_path / "ready", tmp_path / "survived"
+    converter = f"import pathlib, time; pathlib.Path({str(ready)!r}).touch(); time.sleep(1); pathlib.Path({str(survived)!r}).touch()"
+    script = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {converter!r}], capture_output=True)"
+    with pytest.raises(TranscriptionCancelled):
+        media._run_ytdlp_download([sys.executable, "-c", script], tmp_path, settings, cancellation_callback=ready.exists)
+    time.sleep(1.5)
+    assert not survived.exists()
+
+
 def test_download_leaves_no_child_behind_when_the_cancellation_check_fails(children, settings, tmp_path):
     with pytest.raises(RuntimeError, match="database is locked"):
         media._run_ytdlp_download(SLEEP, tmp_path, settings, cancellation_callback=_failing_check)

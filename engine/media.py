@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -7,6 +8,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import struct
 import selectors
@@ -702,7 +704,7 @@ def _run_ytdlp_download(
     pending = bytearray()
     postprocessing = False
     try:
-        process = subprocess.Popen(command, cwd=target_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+        process = subprocess.Popen(command, cwd=target_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0, start_new_session=True)
         _download_update(progress_callback, phase="connecting", downloaded_bytes=0, total_bytes=None, percent=None, message="Connecting to YouTube")
         assert process.stdout is not None
         selector = selectors.DefaultSelector()
@@ -835,6 +837,9 @@ def _run_ytdlp_download(
     finally:
         if process:
             stop_process(process)
+            # yt-dlp's own FFmpeg outlives it; the group is already empty after a normal exit.
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
     return [item for item in target_dir.glob("source-*") if item.suffix.casefold() in ALLOWED_VIDEO_SUFFIXES and item.is_file()]
 
 
