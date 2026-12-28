@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HelpDialog } from "./help-dialog";
 
 const close = vi.fn();
+// Browsers focus <video controls>; jsdom only does so with a tabindex.
+const makeVideosFocusable = () => document.querySelectorAll("video").forEach((video) => { video.tabIndex = 0; });
 
 afterEach(() => { close.mockReset(); vi.restoreAllMocks(); document.body.innerHTML = ""; document.body.style.overflow = ""; });
 
@@ -80,7 +82,8 @@ describe("HelpDialog", () => {
     opener.focus();
     const { rerender } = render(<HelpDialog open onClose={close} />);
     expect(screen.getByRole("button", { name: "Close S6 Cut Help" })).toHaveFocus();
-    const focusables = screen.getByRole("dialog").querySelectorAll<HTMLElement>("button, a[href]");
+    makeVideosFocusable();
+    const focusables = screen.getByRole("dialog").querySelectorAll<HTMLElement>("button, a[href], video[controls]");
     const last = focusables[focusables.length - 1];
     last.focus();
     fireEvent.keyDown(document, { key: "Tab" });
@@ -98,6 +101,7 @@ describe("HelpDialog", () => {
     document.body.append(opener);
     opener.focus();
     render(<HelpDialog open onClose={close} />);
+    makeVideosFocusable();
 
     opener.focus();
     fireEvent.keyDown(document, { key: "Tab" });
@@ -105,7 +109,53 @@ describe("HelpDialog", () => {
 
     opener.focus();
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    const focusables = screen.getByRole("dialog").querySelectorAll<HTMLElement>("button, a[href]");
+    const focusables = screen.getByRole("dialog").querySelectorAll<HTMLElement>("button, a[href], video[controls]");
     expect(focusables[focusables.length - 1]).toHaveFocus();
+  });
+
+  it("keeps focus where it is when the app re-renders with a new close callback", () => {
+    const { rerender } = render(<HelpDialog open onClose={close} />);
+    const music = screen.getByRole("button", { name: "Music mode" });
+    music.focus();
+    const latest = vi.fn();
+    rerender(<HelpDialog open onClose={latest} />);
+    expect(music).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(latest).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("treats each preview video as a single Tab stop", () => {
+    render(<HelpDialog open onClose={close} />);
+    makeVideosFocusable();
+    const videos = document.querySelectorAll("video");
+    videos[0].focus();
+    fireEvent.keyDown(videos[0], { key: "Tab" });
+    expect(videos[1]).toHaveFocus();
+    fireEvent.keyDown(videos[1], { key: "Tab", shiftKey: true });
+    expect(videos[0]).toHaveFocus();
+    fireEvent.keyDown(videos[0], { key: "Tab", shiftKey: true });
+    expect(screen.getByRole("button", { name: "Troubleshooting" })).toHaveFocus();
+  });
+
+  it("continues Tab from the text that was pressed, and wraps at either end", () => {
+    render(<HelpDialog open onClose={close} />);
+    makeVideosFocusable();
+    const tabFrom = (text: HTMLElement, shiftKey = false) => {
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.pointerDown(text);
+      // false means the key was cancelled, so the browser cannot move focus again.
+      expect(fireEvent.keyDown(document, { key: "Tab", shiftKey })).toBe(false);
+    };
+    const subtitles = screen.getByRole("heading", { name: "Subtitle styles" });
+    const videos = document.querySelectorAll("video");
+    tabFrom(subtitles);
+    expect(videos[0]).toHaveFocus();
+    tabFrom(subtitles, true);
+    expect(screen.getByRole("button", { name: "Troubleshooting" })).toHaveFocus();
+    tabFrom(screen.getByRole("heading", { name: "Troubleshooting" }));
+    expect(screen.getByRole("button", { name: "Close S6 Cut Help" })).toHaveFocus();
+    tabFrom(screen.getByRole("heading", { level: 1 }), true);
+    expect(videos[videos.length - 1]).toHaveFocus();
   });
 });
