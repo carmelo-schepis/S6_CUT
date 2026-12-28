@@ -15,7 +15,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
 
 from engine.config import Settings
 from engine.media import render_clip, render_fast_clip
@@ -86,9 +85,8 @@ def render(key: str) -> Path:
 
 
 def frame(video: Path, seconds: float) -> np.ndarray:
-    png = video.with_suffix(f".{int(seconds * 1000)}.png")
-    subprocess.run([settings().ffmpeg, "-v", "error", "-y", "-ss", f"{seconds:.3f}", "-i", str(video), "-frames:v", "1", str(png)], check=True)
-    return np.asarray(Image.open(png).convert("RGB"), dtype=float)
+    raw = subprocess.run([settings().ffmpeg, "-v", "error", "-ss", f"{seconds:.3f}", "-i", str(video), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, dtype=np.uint8).reshape(HEIGHT, WIDTH, 3).astype(float)
 
 
 def key(**fields: str) -> str:
