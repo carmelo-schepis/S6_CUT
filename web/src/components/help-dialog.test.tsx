@@ -95,6 +95,16 @@ describe("HelpDialog", () => {
     expect(document.body.style.overflow).toBe("");
   });
 
+  it("announces the active help section in the section navigation", () => {
+    render(<HelpDialog open onClose={close} />);
+    const current = screen.getByRole("navigation", { name: "Help sections" }).querySelector("[aria-current='location']");
+    expect(current).toHaveTextContent("Getting started");
+    Object.defineProperty(document.querySelector(".help-content"), "scrollTo", { value: vi.fn() });
+
+    fireEvent.click(screen.getByRole("button", { name: "Music mode" }));
+    expect(screen.getByRole("navigation", { name: "Help sections" }).querySelector("[aria-current='location']")).toHaveTextContent("Music mode");
+  });
+
   it("returns focus to the dialog when Tab starts from outside it", () => {
     const opener = document.createElement("button");
     opener.setAttribute("aria-label", "Open S6 Cut Help");
