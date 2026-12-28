@@ -7,6 +7,12 @@ import { ShortsEditorView, parseAssistantRequest } from "./shorts-editor-view";
 vi.mock("../api", () => ({
   createShortsJob: vi.fn(), createShortsSourceJob: vi.fn(), listAssets: vi.fn(), listJobs: vi.fn().mockResolvedValue([]), readableError: (error: unknown) => error instanceof Error ? error.message : "Request failed",
 }));
+// jsdom has no IndexedDB, so the real autosave always fails and raises its own
+// alert 700ms after an edit, which slow runs then see instead of the alert under test.
+vi.mock("./shorts-editor-draft", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./shorts-editor-draft")>(),
+  readShortsEditorDraft: async () => null, writeShortsEditorDraft: async () => undefined, clearShortsEditorDraft: async () => undefined,
+}));
 
 const asset: LibraryAsset = { id: "asset-1", title: "Library clip", description: "", mediaType: "video/mp4", filename: "clip.mp4", tags: [], triggers: [], aliases: [], negativeTriggers: [], policy: "neutral", protected: false, minSpacingSeconds: 0, maxUsesPerProject: 0, licence: "User", attribution: "", contentHash: "hash", brands: [], people: [], folderId: "folder", origin: "manual-import", blobId: "blob", createdAt: "2026-01-01T00:00:00Z" };
 
@@ -499,7 +505,7 @@ describe("ShortsEditorView", () => {
     expect(aspect).toHaveValue("16:9");
     expect(undo).toBeDisabled();
     expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled();
-  });
+  }, 60_000); // 201 full editor renders
 
   it("saves the queued baseline and clears undo and redo after success", async () => {
     vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);
