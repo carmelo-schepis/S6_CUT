@@ -117,14 +117,14 @@ export function ModelPicker({ id, label, hint, value, onChange, disabled = false
       <button type="button" className="model-picker-chevron" tabIndex={-1} disabled={disabled}
         aria-label={open ? "Hide models" : "Show models"} onMouseDown={(event) => event.preventDefault()}
         onClick={() => (open ? close() : openPicker())}><ChevronDown size={15} /></button>
-      {open && <div className="model-picker-popup">
+      {open && <div id={listId} className="model-picker-popup">
         {statusText && <p className="model-picker-status" role="status">{phase === "scanning" && <LoaderCircle size={13} className="spin" aria-hidden="true" />}{statusText}</p>}
         {savedMissing && <p className="model-picker-status" role="status">Not found in the latest scan.</p>}
         {phase === "error" && <div className="model-picker-error">
           <p role="alert">{error}</p>
           <Button onClick={() => runScan()}>Try again</Button>
         </div>}
-        {phase === "ready" && rows.length > 0 && <ul id={listId} role="listbox" aria-label={label} className="model-picker-list">
+        {phase === "ready" && rows.length > 0 && <ul role="listbox" aria-label={label} className="model-picker-list">
           {rows.map((row, index) => <li key={row.key} id={optionId(index)} role="option" aria-selected={row.value === value}
             className={`model-picker-row${index === active ? " is-active" : ""}`}
             onMouseDown={(event) => event.preventDefault()} onClick={() => pick(row)}>
