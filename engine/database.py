@@ -488,6 +488,26 @@ class Database:
             row = db.execute("SELECT private_payload FROM jobs WHERE id=?", (job_id,)).fetchone()
         return json.loads(row["private_payload"]) if row else {}
 
+    def import_retry_flags(self, job_ids: list[str]) -> dict[str, tuple[bool, bool]]:
+        """Return (has_url, has_music_track_url) for jobs without parsing full private JSON in Python."""
+        if not job_ids:
+            return {}
+        results: dict[str, tuple[bool, bool]] = {}
+        with self._connect() as db:
+            for offset in range(0, len(job_ids), 500):
+                chunk = job_ids[offset:offset + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = db.execute(
+                    f"SELECT id, "
+                    f"CASE WHEN json_valid(private_payload) AND json_extract(private_payload, '$.url') IS NOT NULL AND json_extract(private_payload, '$.url') != '' THEN 1 ELSE 0 END AS has_url, "
+                    f"CASE WHEN json_valid(private_payload) AND json_extract(private_payload, '$.music_track_url') IS NOT NULL AND json_extract(private_payload, '$.music_track_url') != '' THEN 1 ELSE 0 END AS has_music_url "
+                    f"FROM jobs WHERE id IN ({marks})",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    results[row["id"]] = (bool(row["has_url"]), bool(row["has_music_url"]))
+        return results
+
     def list_jobs(self, states: tuple[str, ...] | None = None) -> list[Job]:
         with self._connect() as db:
             if states:

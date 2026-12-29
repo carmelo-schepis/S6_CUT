@@ -22,6 +22,8 @@ from typing import Any, Callable
 
 import numpy as np
 
+from .child_process import TailReader
+
 
 MODEL_ID = "sherpa-onnx-spleeter-2stems-fp16"
 MODEL_URL = (
@@ -384,6 +386,7 @@ def separate_voice(
     os.close(fd)
     partial = Path(partial_name)
     process: subprocess.Popen[bytes] | None = None
+    stderr: TailReader | None = None
     expected_frames = 0
     chunk_frames = CHUNK_SECONDS * MODEL_SAMPLE_RATE
     context_frames = CONTEXT_SECONDS * MODEL_SAMPLE_RATE
@@ -396,8 +399,7 @@ def separate_voice(
             "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1",
         ]
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if process.stdout is None:
-            raise VoiceSeparationError("FFmpeg did not provide a source audio stream")
+        stderr = TailReader(process.stderr)
         with wave.open(str(partial), "wb") as wav:
             wav.setnchannels(channels)
             wav.setsampwidth(2)
@@ -470,12 +472,10 @@ def separate_voice(
             while written_frames < timeline_frames:
                 write_timeline(np.zeros((min(pad_chunk, timeline_frames - written_frames), 2), dtype=np.float32))
 
-        if process.stdout:
-            process.stdout.close()
-        stderr = process.stderr.read() if process.stderr else b""
+        process.stdout.close()
         return_code = process.wait(timeout=60)
         if return_code != 0:
-            raise VoiceSeparationError(f"FFmpeg could not decode source audio: {stderr.decode(errors='replace')[-1000:]}")
+            raise VoiceSeparationError(f"FFmpeg could not decode source audio: {stderr.finish()[-1000:]}")
         if expected_frames == 0:
             raise VoiceSeparationError("Source audio decoded to no samples")
         output_duration = expected_frames / MODEL_SAMPLE_RATE
@@ -503,7 +503,7 @@ def separate_voice(
         raise VoiceSeparationError(f"Voice separation failed: {exc}") from exc
     finally:
         if process is not None:
-            for stream in (process.stdout, process.stderr):
-                if stream:
-                    stream.close()
+            process.stdout.close()
+        if stderr is not None:
+            stderr.finish()
         partial.unlink(missing_ok=True)

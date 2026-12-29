@@ -12,7 +12,7 @@ vi.mock("../api", () => ({
 import { createClipJob } from "../api";
 
 /** Opens every collapsed option row, as a customer would to reach its controls. */
-const openOptions = () => screen.queryAllByRole("button").filter((button) => button.classList.contains("create-option-toggle") && button.getAttribute("aria-expanded") === "false").forEach((button) => fireEvent.click(button));
+const openOptions = () => document.querySelectorAll('.create-option-toggle[aria-expanded="false"]').forEach((button) => fireEvent.click(button));
 
 const health: Health = {
   status: "ready", version: "test", database: true, ffmpeg: true, ffprobe: true, whisper: true,
@@ -40,16 +40,17 @@ describe("Music presentation creation controls", () => {
     const language = screen.getByRole("combobox", { name: "Lyrics language" });
     expect(language).toHaveValue("en");
     chooseFile();
-    fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
+    const create = screen.getByRole("button", { name: /Create 5 short clips/i });
+    fireEvent.click(create);
     await waitFor(() => expect(createClipJob).toHaveBeenCalledTimes(1));
     expect(vi.mocked(createClipJob).mock.calls[0][0]).toMatchObject({ sourceProfile: "music", musicLyricsLanguage: "en" });
     fireEvent.change(language, { target: { value: "auto" } });
-    fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
+    fireEvent.click(create);
     await waitFor(() => expect(createClipJob).toHaveBeenCalledTimes(2));
     expect(vi.mocked(createClipJob).mock.calls[1][0]).toMatchObject({ sourceProfile: "music", musicLyricsLanguage: "auto" });
     fireEvent.click(mode("Clip"));
     openOptions();
-    fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
+    fireEvent.click(create);
     await waitFor(() => expect(createClipJob).toHaveBeenCalledTimes(3));
     expect(vi.mocked(createClipJob).mock.calls[2][0]).not.toHaveProperty("musicLyricsLanguage");
   });

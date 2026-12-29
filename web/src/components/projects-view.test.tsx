@@ -15,7 +15,7 @@ vi.mock("../api", () => {
 import { createClipJob } from "../api";
 
 /** Opens every collapsed option row, as a customer would to reach its controls. */
-const openOptions = () => screen.queryAllByRole("button").filter((button) => button.classList.contains("create-option-toggle") && button.getAttribute("aria-expanded") === "false").forEach((button) => fireEvent.click(button));
+const openOptions = () => document.querySelectorAll('.create-option-toggle[aria-expanded="false"]').forEach((button) => fireEvent.click(button));
 const mockCreateClipJob = vi.mocked(createClipJob);
 
 const storedValues = new Map<string, string>();
@@ -106,6 +106,24 @@ describe("Projects create flow", () => {
     fireEvent.change(screen.getByLabelText("Choose video file"), { target: { files: [new File(["video"], "movie.mp4", { type: "video/mp4" })] } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 landscape clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ contentFormat: "long", aspectRatio: "16:9" })));
+  });
+
+  it("accepts HTTPS YouTube Music links as the project source", async () => {
+    mockCreateClipJob.mockResolvedValue({ project, job: undefinedJob });
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://music.youtube.com/watch?v=fixture" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
+    await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ url: "https://music.youtube.com/watch?v=fixture" })));
+  });
+
+  it.each(["www.music.youtube.com", "www.m.youtube.com", "www.youtu.be", "music.youtube.com.example.com"])("rejects %s, which the engine does not accept", async (host) => {
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: `https://${host}/watch?v=8xEuFQz4E4A` } });
+    fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only public HTTPS YouTube URLs are supported.");
+    expect(mockCreateClipJob).not.toHaveBeenCalled();
   });
 
   it.each([1, 37, 500])("shows %i as the requested high-volume count and in Create", (value) => {
