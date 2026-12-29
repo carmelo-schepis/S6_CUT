@@ -11,8 +11,9 @@ const PAGE_SIZE = 12;
 
 function durationLabel(seconds?: number | null) {
   if (seconds == null || !Number.isFinite(seconds)) return "Duration unavailable";
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.round(seconds % 60);
+  const roundedSeconds = Math.round(seconds);
+  const minutes = Math.floor(roundedSeconds / 60);
+  const remainder = roundedSeconds % 60;
   return minutes ? `${minutes}:${String(remainder).padStart(2, "0")}` : `${remainder}s`;
 }
 
