@@ -248,7 +248,11 @@ class Database:
             # orphaned when no asset still points at their project id. Keep the
             # history for explicit cleanup/recovery, but exclude it everywhere
             # the recent-project list is read.
-            db.execute("UPDATE projects SET library_deleted=1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE assets.source_project_id=projects.id)")
+            db.execute("""
+                UPDATE projects SET library_deleted=1
+                WHERE json_extract(payload, '$.state') NOT IN ('queued','active','paused','recovered','stalled','cancelled_kept')
+                  AND NOT EXISTS (SELECT 1 FROM assets WHERE assets.source_project_id=projects.id)
+            """)
             db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(7,?)", (now_iso(),))
         if version < 8 or 8 not in applied_versions:
             # Long form always renders through the fast pipeline, whatever
