@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import wave
 from pathlib import Path
 from types import SimpleNamespace
@@ -87,6 +88,24 @@ def test_streams_short_partial_and_multichunk_windows_with_exact_sample_count(
         with wave.open(str(target), "rb") as wav:
             actual_pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").reshape(-1, channels)
         np.testing.assert_array_equal(actual_pcm, expected_pcm)
+
+
+def test_noisy_decoder_does_not_block_separation(tmp_path, monkeypatch):
+    # More stderr than a pipe holds, before any audio. The alarm ends the wrapper
+    # if nobody reads it, so a regression fails here instead of hanging.
+    settings = _settings(tmp_path)
+    noisy = tmp_path / "ffmpeg"
+    noisy.write_text(
+        f"#!{sys.executable}\nimport os, signal, sys\nsignal.alarm(5)\n"
+        "sys.stderr.write('decode error\\n' * 20_000)\nsys.stderr.flush()\nsignal.alarm(0)\n"
+        f"os.execv({settings.ffmpeg!r}, sys.argv)\n"
+    )
+    noisy.chmod(0o755)
+    settings.ffmpeg = str(noisy)
+    _patch_pipeline(monkeypatch, IdentityModel())
+    source = _make_source(tmp_path / "source.wav", 0.27)
+    target = tmp_path / "voice.wav"
+    assert separation.separate_voice(source, target, settings) == target
 
 
 def test_cancellation_removes_partial_and_preserves_existing_target(tmp_path, monkeypatch):

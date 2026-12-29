@@ -229,7 +229,8 @@ test("Docker-served studio acceptance workflow", async ({ page, request }) => {
   await page.getByRole("button", { name: /Create 5 (?:short )?clips/ }).click();
   const youtubeJobId = ((await (await youtubeCreated).json()) as { job: { id: string } }).job.id;
   await expect(page.getByRole("button", { name: /Stop & keep/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/download|import|source/i).first()).toBeVisible();
+  // The progress band names the live import stage: the engine's step label, then the download phase word (see jobFacts).
+  await expect(page.locator(".workspace-page .job-strip strong").filter({ hasText: /^(Preparing YouTube import|Connecting|Downloading)/ })).toBeVisible();
   const firstStop = controlResponse("stop-keep");
   await page.getByRole("button", { name: /Stop & keep/ }).click();
   await expectControlsYoutubeJob(firstStop, "stop-keep");
