@@ -29,6 +29,10 @@ def test_caption_contrast_is_deterministic() -> None:
     assert contrast_ratio("#ffffff", "#000000") == 21
     assert contrast_ratio("#000000", "#ffffff") == 21
     assert contrast_ratio("#ffffff", "bad") is None
+    assert contrast_ratio("#ffffff", "#00000080") is None
+    assert contrast_ratio("#ffffff80", "#000000") is None
+    issues = qa_cues([_cue()], 2, foreground="#ffffff", background="#00000080")
+    assert any(issue["code"] == "unknown_contrast" for issue in issues)
     issues = qa_cues([_cue()], 2, foreground="#777777", background="#777777")
     assert any(issue["code"] == "insufficient_contrast" for issue in issues)
 
