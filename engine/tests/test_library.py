@@ -34,6 +34,16 @@ def test_asset_page_search_matches_literal_text(tmp_path, query):
     assert has_more is False
 
 
+def test_asset_page_search_uses_unicode_casefolding(tmp_path):
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("unicode", "Straße", "neutral", []))
+
+    items, has_more = db.list_assets_page(search="STRASSE")
+
+    assert [item.id for item in items] == ["unicode"]
+    assert has_more is False
+
+
 @pytest.mark.parametrize(
     ("query", "should_match"),
     [

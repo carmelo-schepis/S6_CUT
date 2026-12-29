@@ -46,6 +46,7 @@ class Database:
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=30, factory=_ClosingSQLiteConnection)
         connection.row_factory = sqlite3.Row
+        connection.create_function("casefold", 1, lambda value: value.casefold() if isinstance(value, str) else value, deterministic=True)
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=30000")
@@ -1127,7 +1128,7 @@ class Database:
             # Match the JSON string representation before escaping SQL LIKE metacharacters.
             needle = json.dumps(search.casefold(), ensure_ascii=False)[1:-1]
             needle = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            clauses.append("lower(payload) LIKE ? ESCAPE '\\'")
+            clauses.append("casefold(payload) LIKE ? ESCAPE '\\'")
             values.append(f"%{needle}%")
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         offset = (page - 1) * page_size
