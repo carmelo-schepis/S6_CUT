@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createVideoOnlyDownload, getVideoOnlyDownload } from "../api";
 import type { VideoDownloadTask } from "../types";
-import { VideoOnlyDownload } from "./video-only-download";
+import { VideoOnlyDownload, youtubeId } from "./video-only-download";
 import { VideoSourcePicker } from "./video-source-picker";
 
 vi.mock("../api", () => ({
@@ -22,6 +22,19 @@ const task = (overrides: Partial<VideoDownloadTask> = {}): VideoDownloadTask => 
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+});
+
+describe("youtubeId", () => {
+  // Keep in step with YOUTUBE_HOSTS in engine/security.py, which matches hosts exactly.
+  it.each([
+    "https://youtube.com/watch?v=8xEuFQz4E4A", "https://www.youtube.com/watch?v=8xEuFQz4E4A", "https://m.youtube.com/watch?v=8xEuFQz4E4A",
+    "https://music.youtube.com/watch?v=8xEuFQz4E4A", "https://youtu.be/8xEuFQz4E4A", "https://WWW.YouTube.com/shorts/8xEuFQz4E4A",
+  ])("reads the video id from %s", (url) => expect(youtubeId(url)).toBe("8xEuFQz4E4A"));
+
+  it.each([
+    "https://www.music.youtube.com/watch?v=8xEuFQz4E4A", "https://www.m.youtube.com/watch?v=8xEuFQz4E4A", "https://www.youtu.be/8xEuFQz4E4A",
+    "https://music.youtube.com.example.com/watch?v=8xEuFQz4E4A", "http://www.youtube.com/watch?v=8xEuFQz4E4A",
+  ])("rejects %s", (url) => expect(youtubeId(url)).toBeNull());
 });
 
 describe("video-only download action", () => {

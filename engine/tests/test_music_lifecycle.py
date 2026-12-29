@@ -143,6 +143,15 @@ def test_caption_queue_race_restores_terminal_job(cluster, monkeypatch):
     assert not database.get_job_private('job').get('caption_rerender')
 
 
+@pytest.mark.parametrize('timing', [{'start': True, 'end': 2}, {'start': 0, 'end': True}])
+def test_caption_review_rejects_boolean_times(cluster, timing):
+    database, *_ = cluster
+    client = TestClient(app_module.app)
+    response = client.put('/api/v1/jobs/job/clips/clip/captions', json={'revision': 0, 'cues': [{'id': 'cue', 'text': 'Reviewed', **timing}]})
+    assert response.status_code == 422, response.text
+    assert database.get_job('job').clips[0].caption_revision == 0
+
+
 def test_editing_during_caption_render_returns_conflict(cluster):
     database, *_ = cluster
     client = TestClient(app_module.app)
