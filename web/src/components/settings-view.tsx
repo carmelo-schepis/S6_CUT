@@ -97,7 +97,7 @@ export function SettingsView({ health, onHealthRefresh, onProfilesChanged, onSki
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="settings-grid"><div className="settings-column">
       <section className="settings-card profiles-card" id="provider-profiles"><div className="settings-card-head"><div><KeyRound size={18} /><div><h2>Text providers</h2><p>Configure OpenRouter or your own Ollama server. Choose a provider for each job on Projects.</p></div></div><div className="profile-head-actions"><StatusBadge state={profiles.some((profile) => profile.selected) ? "local" : "fallback"} label={profiles.length ? `${profiles.length} saved` : "Local modes only"} />{profiles.length > 0 && <Button onClick={() => { setSetupDismissed(false); setEditing("new"); }}><Plus size={13} /> Add profile</Button>}</div></div>
-        {showSetupForm && <ProfileForm initial={editing === "new" || editing === null ? undefined : editing} onUseFastLocal={onSkipSetup} onCancel={() => { setEditing(null); if (!profiles.length) setSetupDismissed(true); }} onSaved={() => { setEditing(null); void load(); }} />}
+        {showSetupForm && <ProfileForm key={editing === "new" || editing === null ? "new" : editing.id} initial={editing === "new" || editing === null ? undefined : editing} onUseFastLocal={onSkipSetup} onCancel={() => { setEditing(null); if (!profiles.length) setSetupDismissed(true); }} onSaved={() => { setEditing(null); void load(); }} />}
         <div className="profile-list">{profiles.map((profile) => {
           return <article key={profile.id} className="profile-row">
             <header className="profile-row-header">
