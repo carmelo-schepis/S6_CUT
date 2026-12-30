@@ -133,7 +133,10 @@ class LibraryRules:
 
         if not path.is_file() or ".partial" in path.name:
             raise ValueError("Only published media files can be registered")
-        digest = content_hash or sha256_file(path)
+        actual_digest = sha256_file(path)
+        if content_hash is not None and content_hash != actual_digest:
+            raise ValueError("Provided content hash does not match the media file")
+        digest = actual_digest
         blob, relative = self._publish_blob(path, digest)
         values = metadata or {}
         asset = Asset(

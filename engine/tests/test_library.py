@@ -173,6 +173,22 @@ def test_managed_video_registration_is_idempotent_and_independently_durable(tmp_
     assert len(db.list_assets()) == 2
 
 
+def test_registration_rejects_mismatched_content_hash_before_publishing(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    rules = LibraryRules(db, tmp_path / "library")
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"actual media")
+
+    with pytest.raises(ValueError, match="Provided content hash does not match"):
+        rules.register_file(
+            source, title="Clip", media_type="video/mp4", origin="manual-import",
+            folder_id=UNSORTED_FOLDER_ID, content_hash="not-the-file-hash",
+        )
+
+    assert db.list_assets() == []
+    assert not (tmp_path / "blobs").exists()
+
+
 def test_library_and_project_record_deletion_keep_shared_media_safe(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     rules = LibraryRules(db, tmp_path / "library")
