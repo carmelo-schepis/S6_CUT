@@ -38,7 +38,7 @@ from .models import (
     OpenRouterModel, ProviderModelScan, ProviderProfile, SelectionInput, ShortsJobInput, SubscribeAnimationConfig, MusicPresentationConfig, EditingPresentationConfig, YouTubeMetadataUpdate, now_iso,
 )
 from .editing_presets import validate_editing_request
-from .providers import ProfileService, ProviderError, ollama_model_missing
+from .providers import ProfileNotFoundError, ProfileService, ProviderError, ollama_model_missing
 from .security import MediaSigner, SecretVault, confined, normalize_relative_posix_path, safe_filename, validate_youtube_url
 from .seo_titles import SEO_PROMPT_VERSION, SEO_TITLE_RULES, normalize_seo_description, normalize_seo_title, source_context_title
 from .source_preview import PREVIEW_NAME, ensure_preview, has_preview, read_info_title
@@ -1589,7 +1589,7 @@ async def scan_provider_models(value: ProviderModelScan) -> list[OpenRouterModel
     """Read-only model list for one provider. Stores nothing; a typed key or endpoint is used once."""
     try:
         return await profiles.scan_models(value)
-    except KeyError as exc:
+    except ProfileNotFoundError as exc:
         raise _not_found("Profile") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -1618,7 +1618,7 @@ async def update_profile(profile_id: str, value: ProfileInput) -> ProviderProfil
 async def duplicate_profile(profile_id: str) -> ProviderProfile:
     try:
         return profiles.duplicate(profile_id)
-    except KeyError as exc:
+    except ProfileNotFoundError as exc:
         raise _not_found("Profile") from exc
 
 
@@ -1626,7 +1626,7 @@ async def duplicate_profile(profile_id: str) -> ProviderProfile:
 async def test_profile(profile_id: str) -> ProviderProfile:
     try:
         return await profiles.test(profile_id)
-    except KeyError as exc:
+    except ProfileNotFoundError as exc:
         raise _not_found("Profile") from exc
     except Exception as exc:
         raise HTTPException(422, "Provider test could not be completed safely") from exc

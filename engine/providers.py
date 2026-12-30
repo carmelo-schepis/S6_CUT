@@ -21,6 +21,10 @@ class ProviderError(RuntimeError):
         self.safe_message = message
 
 
+class ProfileNotFoundError(KeyError):
+    """The requested profile does not exist. Any other KeyError is a bug, not a 404."""
+
+
 MASKED_SECRET_MARKER = "••••"
 # Ollama silently truncates prompts longer than num_ctx, so this must exceed the largest prompt.
 OLLAMA_NUM_CTX = 16384
@@ -208,7 +212,7 @@ class ProfileService:
     def duplicate(self, profile_id: str) -> ProviderProfile:
         record = self.db.get_profile(profile_id)
         if not record:
-            raise KeyError(profile_id)
+            raise ProfileNotFoundError(profile_id)
         profile, _ = record
         secrets = self.secrets(profile_id)
         return self.save(ProfileInput(
@@ -310,7 +314,7 @@ class ProfileService:
                 continue
             model_id = name.strip().removesuffix(":latest")
             details = entry.get("details") if isinstance(entry.get("details"), dict) else {}
-            size = re.fullmatch(r"\s*([\d.]+)\s*([KMGTPE]?B?)\s*", str(details.get("parameter_size") or ""), re.I)
+            size = re.fullmatch(r"\s*(\d+\.?\d*|\.\d+)\s*([KMGTPE]?B?)\s*", str(details.get("parameter_size") or ""), re.I)
             scale = {"": 1e12, "K": 1e3, "KB": 1e3, "M": 1e6, "MB": 1e6, "B": 1e9, "G": 1e9, "GB": 1e9, "T": 1e12, "TB": 1e12, "P": 1e15, "PB": 1e15, "E": 1e18, "EB": 1e18}
             order = float(size.group(1)) * scale[size.group(2).upper()] if size else 1e12
             models[model_id] = (order, OpenRouterModel(
@@ -407,7 +411,7 @@ class ProfileService:
     async def test(self, profile_id: str) -> ProviderProfile:
         record = self.db.get_profile(profile_id)
         if not record:
-            raise KeyError(profile_id)
+            raise ProfileNotFoundError(profile_id)
         profile, _ = record
         secrets = self.secrets(profile_id)
         key = secrets.get("openrouterKey")
@@ -482,7 +486,7 @@ class ProfileService:
         if value.profile_id is not None:
             record = self.db.get_profile(value.profile_id)
             if not record:
-                raise KeyError(value.profile_id)
+                raise ProfileNotFoundError(value.profile_id)
             profile = record[0]
             saved = self.secrets(value.profile_id)
         if value.provider == "ollama":
