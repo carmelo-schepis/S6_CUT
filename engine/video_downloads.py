@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import Field
 
 from .config import Settings
+from .jobs import _coerce_progress_byte_count, _coerce_progress_percent, _coerce_progress_rate
 from .media import MediaError, download_youtube, probe, run
 from .models import ApiModel, now_iso
 from .security import MediaSigner, confined, redact, safe_filename, validate_youtube_url
@@ -44,6 +45,30 @@ class VideoDownloadTask(ApiModel):
 
 class VideoDownloadInput(ApiModel):
     url: str = Field(min_length=1, max_length=2048)
+
+
+def _sanitize_progress_values(current: VideoDownloadTask, values: dict[str, Any]) -> dict[str, Any]:
+    """Drop corrupt yt-dlp progress fields before they are persisted or returned."""
+    sanitized = dict(values)
+    if "downloaded_bytes" in sanitized:
+        coerced = _coerce_progress_byte_count(sanitized["downloaded_bytes"])
+        sanitized["downloaded_bytes"] = coerced if coerced is not None else current.downloaded_bytes
+    if "total_bytes" in sanitized:
+        if sanitized["total_bytes"] is None:
+            pass
+        else:
+            coerced = _coerce_progress_byte_count(sanitized["total_bytes"])
+            sanitized["total_bytes"] = coerced if coerced is not None else current.total_bytes
+    if "percent" in sanitized:
+        if sanitized["percent"] is None:
+            pass
+        else:
+            sanitized["percent"] = _coerce_progress_percent(_coerce_progress_rate(sanitized["percent"]))
+    downloaded = sanitized.get("downloaded_bytes", current.downloaded_bytes)
+    total = sanitized.get("total_bytes", current.total_bytes) if "total_bytes" not in sanitized else sanitized["total_bytes"]
+    if "percent" not in sanitized and total:
+        sanitized["percent"] = _coerce_progress_percent((downloaded / total) * 100)
+    return sanitized
 
 
 def _probe_container(path: Path, settings: Settings) -> tuple[dict[str, Any], str]:
@@ -233,7 +258,10 @@ class VideoDownloadManager:
 
     def _update(self, task_id: str, **values: Any):
         with self.lock:
-            task = self.tasks[task_id].model_copy(update={**values, "updated_at": now_iso()})
+            current = self.tasks[task_id]
+            if any(key in values for key in ("downloaded_bytes", "total_bytes", "percent")):
+                values = _sanitize_progress_values(current, values)
+            task = current.model_copy(update={**values, "updated_at": now_iso()})
             self.tasks[task_id] = task
             self._persist(task)
 
@@ -331,7 +359,14 @@ class VideoDownloadManager:
             if phase == "complete":
                 phase = "preparing"
                 message = "Preparing MP4"
-            self._update(task_id, phase=phase, downloaded_bytes=value.get("downloaded_bytes", 0), total_bytes=value.get("total_bytes"), percent=value.get("percent"), message=message)
+            payload: dict[str, Any] = {"phase": phase, "message": message}
+            if "downloaded_bytes" in value:
+                payload["downloaded_bytes"] = value.get("downloaded_bytes")
+            if "total_bytes" in value:
+                payload["total_bytes"] = value.get("total_bytes")
+            if value.get("percent") is not None:
+                payload["percent"] = value.get("percent")
+            self._update(task_id, **payload)
 
         try:
             source = download_youtube(task.url, source_dir, self.settings, progress_callback=progress, max_seconds=self.settings.max_long_source_seconds, write_thumbnail=True)
