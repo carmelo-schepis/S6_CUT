@@ -52,7 +52,10 @@ export function createBoundedRevalidation(load: () => void | Promise<void>) {
     }
     running = true;
     pendingAfterFlight = false;
-    Promise.resolve(load()).finally(() => {
+    // Normalize synchronous loader throws so they cannot strand `running`.
+    let result: void | Promise<void>;
+    try { result = load(); } catch { result = undefined; }
+    Promise.resolve(result).catch(() => undefined).finally(() => {
       running = false;
       if (pendingAfterFlight) {
         pendingAfterFlight = false;

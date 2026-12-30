@@ -49,6 +49,17 @@ describe("bounded library revalidation", () => {
     vi.advanceTimersByTime(1000);
     expect(load).not.toHaveBeenCalled();
   });
+
+  it("allows a later reload after the loader throws synchronously", async () => {
+    const load = vi.fn().mockImplementationOnce(() => { throw new Error("temporary failure"); }).mockResolvedValue(undefined);
+    const reval = createBoundedRevalidation(load);
+    reval.signal();
+    await vi.advanceTimersByTimeAsync(400);
+    reval.signal();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(load).toHaveBeenCalledTimes(2);
+    reval.dispose();
+  });
 });
 
 describe("library-changed event bus", () => {
