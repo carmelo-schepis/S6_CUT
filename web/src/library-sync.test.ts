@@ -61,9 +61,10 @@ describe("bounded library revalidation", () => {
     reval.signal();
     vi.advanceTimersByTime(400);
     expect(load).toHaveBeenCalledTimes(1);
-    reval.dispose();
     releaseLoad();
     await Promise.resolve();
+    // The follow-up is now queued on a timer that disposal must stop.
+    reval.dispose();
     vi.advanceTimersByTime(0);
     expect(load).toHaveBeenCalledTimes(1);
   });
