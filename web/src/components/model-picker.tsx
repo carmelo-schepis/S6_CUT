@@ -124,14 +124,14 @@ export function ModelPicker({ id, label, hint, value, onChange, disabled = false
           <p role="alert">{error}</p>
           <Button onClick={() => runScan()}>Try again</Button>
         </div>}
-        {phase === "ready" && rows.length > 0 && <ul id={listId} role="listbox" aria-label={label} className="model-picker-list">
+        <ul id={listId} role="listbox" aria-label={label} className="model-picker-list">
           {rows.map((row, index) => <li key={row.key} id={optionId(index)} role="option" aria-selected={row.value === value}
             className={`model-picker-row${index === active ? " is-active" : ""}`}
             onMouseDown={(event) => event.preventDefault()} onClick={() => pick(row)}>
             <span className="model-picker-name">{row.value === value ? <Check size={13} aria-hidden="true" /> : null}<span>{row.name}</span></span>
             {row.detail && <small>{row.detail}</small>}
           </li>)}
-        </ul>}
+        </ul>
       </div>}
     </div>
     <small id={hintId}>{hint}</small>
