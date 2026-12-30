@@ -34,6 +34,32 @@ def test_asset_page_search_matches_literal_text(tmp_path, query):
     assert has_more is False
 
 
+@pytest.mark.parametrize(
+    ("query", "should_match"),
+    [
+        ("my son graduated today", True),
+        ("person interview on the news", False),
+        ("reasons to watch this", False),
+    ],
+)
+def test_single_token_titles_match_whole_words_not_substrings(tmp_path, query: str, should_match: bool) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("son-logo", "son", "prefer", []))
+    result = LibraryRules(db, tmp_path / "library").explain(query)
+    if should_match:
+        assert result.selected and result.selected.id == "son-logo"
+    else:
+        assert result.selected is None
+
+
+def test_multi_word_titles_still_match_as_phrases(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    db.save_asset(asset("beatles-art", "The Beatles", "prefer", []))
+    rules = LibraryRules(db, tmp_path / "library")
+    assert rules.explain("The Beatles changed popular music").selected.id == "beatles-art"
+    assert rules.explain("beatlesmania tour").selected is None
+
+
 def test_multi_word_tags_match_as_phrases_without_matching_unrelated_single_tokens(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     db.save_asset(asset("poster", "Beatles poster", "prefer", [], tags=["The Beatles"]))
@@ -194,6 +220,37 @@ def test_library_registration_drops_non_finite_duration_metadata(tmp_path) -> No
             source, metadata={"duration": bad_duration, "width": 1080, "height": 1920}, **base,
         )
         assert asset.duration_seconds is None, f"expected None for {bad_duration!r}, got {asset.duration_seconds!r}"
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("width", math.nan),
+        ("width", math.inf),
+        ("width", -1080),
+        ("width", 1920.5),
+        ("height", math.nan),
+        ("height", 0),
+        ("height", True),
+    ],
+)
+def test_library_registration_drops_non_finite_dimension_metadata(tmp_path, field: str, bad_value: object) -> None:
+    """Corrupt probe dimensions must not abort Library registration."""
+    db = Database(tmp_path / "db.sqlite3")
+    rules = LibraryRules(db, tmp_path / "library")
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"video")
+    metadata = {"duration": 12, "width": 1080, "height": 1920, field: bad_value}
+    asset = rules.register_managed_video(
+        source,
+        title="Clip",
+        origin="generated-clip",
+        project_id="p",
+        job_id="j",
+        clip_id="c",
+        metadata=metadata,
+    )
+    assert getattr(asset, field) is None
 
 
 def test_temporary_or_missing_media_cannot_be_registered(tmp_path) -> None:

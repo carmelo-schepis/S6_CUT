@@ -1,8 +1,18 @@
 # S6_cut
 
+<p align="center">
+  <a href="https://www.cs4.dev/s6_cut"><img src="docs/images/readme-hero.webp" alt="S6_cut, the open-source video studio" width="100%"></a>
+</p>
+
 S6_cut is a free, open-source, local-first video studio. Drop a long video or paste an authorised YouTube URL, choose Funny, Serious, Educational, or Hype, and receive independent vertical shorts with local word-timed captions.
 
 There is no S6_cut account, credit system, watermark, artificial usage limit, or mandatory hosted application backend. The web gateway and private media engine run on hardware you control.
+
+<p align="center">
+  <img src="docs/images/readme-library.webp" alt="The S6_cut Library on an iPad and an iPhone, showing a grid of finished clips" width="100%">
+</p>
+
+<sub>Demo clips were trimmed and reframed from <a href="https://studio.blender.org/projects/spring/pages/about/">Spring</a> (© Blender Foundation | cloud.blender.org/spring, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) and <a href="https://commons.wikimedia.org/wiki/File:Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm">Caminandes 3: Llamigos</a> (© Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>).</sub>
 
 ## Local-only access on Linux
 
@@ -108,7 +118,7 @@ Open <http://localhost:8080>. To stop without deleting state:
 docker compose down
 ```
 
-The web gateway uses the address set by `S6_PORT`. The FastAPI engine uses the Compose network and publishes a debug port at <http://localhost:8001> with API docs at `/api/docs`. Keep the debug port restricted to the host. For remote access, put the web gateway behind an authenticated HTTPS reverse proxy or VPN.
+The web gateway uses the address set by `S6_PORT`. The FastAPI engine uses the Compose network and publishes a debug port at <http://localhost:8001> with API docs at `/api/docs`. Keep the debug port restricted to the host. For remote access, put the web gateway behind an authenticated HTTPS reverse proxy or VPN. The gateway ignores client addresses reported by a proxy, so everyone behind the same proxy shares the limit of 10 project creations per minute.
 
 ### Update an existing installation
 
@@ -153,6 +163,10 @@ When a new application bundle is available, S6_cut shows **A new S6_cut version 
 
 ### Caption styles
 
+<p align="center">
+  <img src="docs/images/readme-caption-styles.webp" alt="The four caption styles side by side: Funny, Serious, Educational, and Hype" width="100%">
+</p>
+
 Clip captions use the selected Funny, Serious, Educational, or Hype style. The engine renders these presets with the bundled Anton, Archivo Black, and Barlow display faces inside the engine image; it does not depend on a host machine having those fonts installed. Funny uses Archivo Black, Serious and Educational use Barlow, and Hype uses Anton. If a bundled face cannot be resolved at engine startup, the engine logs the requested and substituted font family instead of silently treating the fallback as the selected style. The font files and their SIL Open Font License notices are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and `third_party_provenance.json`.
 
 Newly created Speech short-form jobs resolved to Smart use the reference-style Montserrat ExtraBold Italic captions and may add sparse Microsoft Fluent Emoji 3D artwork from the bundled, pinned library. This is Microsoft Fluent’s colorful, shaded 3D artwork (not Apple artwork). The library is a curated subset, not complete Unicode coverage; supported complete emoji sequences resolve offline, while unsupported sequences remain Unicode text. Fast, Music, Long form, and historical jobs retain their prior presentations. For YouTube sources, the resolved video title and channel are kept with project attribution; eligible Shorts show a source credit. Downloaded ASS/SRT/VTT remain text-based and preserve the original Unicode. They do not embed emoji artwork; how emoji look in standalone caption files depends on the player. The exported MP4 and application preview use the same rendered captions, bundled emoji artwork, and eligible YouTube creator credit.
@@ -177,10 +191,12 @@ Copy `.env.example` to `.env`. Important values:
 | `S6_WHISPER_COMPUTE_TYPE` | `int8` | Whisper compute type: `int8`, `int8_float16`, `float16`, `float32`, or `auto` |
 | `S6_WHISPER_BEAM_SIZE` | `1` | Whisper beam size (1–8); lower beams decode faster on CPU |
 | `S6_WHISPER_WORD_TIMESTAMPS` | `true` | Enable word-level timestamps required for caption rendering |
+| `S6_MUSIC_WHISPER_BEAM_SIZE` | `5` | Music transcription beam size (1–8); larger beams can improve decoding at higher CPU cost |
 | `S6_JOB_WORKERS` | `1` | CPU/RAM-heavy concurrent jobs; start with one |
 | `S6_MAX_QUEUED_JOBS` | `4` | Bounded pending queue |
 | `S6_MAX_UPLOAD_BYTES` | `20000000000` | Streamed source-size ceiling |
 | `S6_MAX_SOURCE_SECONDS` | `14400` | Four-hour duration ceiling |
+| `S6_MAX_LONG_SOURCE_SECONDS` | `28800` | Eight-hour duration ceiling for long-form sources |
 | `S6_JOB_RETENTION_DAYS` | `30` | Operator retention target |
 | `S6_MAX_RETAINED_JOBS` | `100` | Maximum number of retained jobs (minimum 5) |
 | `S6_MEDIA_URL_TTL_SECONDS` | `900` | Signed media/download-link lifetime |

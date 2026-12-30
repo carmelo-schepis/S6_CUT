@@ -7,6 +7,12 @@ import { ShortsEditorView, parseAssistantRequest } from "./shorts-editor-view";
 vi.mock("../api", () => ({
   createShortsJob: vi.fn(), createShortsSourceJob: vi.fn(), listAssets: vi.fn(), listJobs: vi.fn().mockResolvedValue([]), readableError: (error: unknown) => error instanceof Error ? error.message : "Request failed",
 }));
+// jsdom has no IndexedDB, so the real autosave always fails and raises its own
+// alert 700ms after an edit, which slow runs then see instead of the alert under test.
+vi.mock("./shorts-editor-draft", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./shorts-editor-draft")>(),
+  readShortsEditorDraft: async () => null, writeShortsEditorDraft: async () => undefined, clearShortsEditorDraft: async () => undefined,
+}));
 
 const asset: LibraryAsset = { id: "asset-1", title: "Library clip", description: "", mediaType: "video/mp4", filename: "clip.mp4", tags: [], triggers: [], aliases: [], negativeTriggers: [], policy: "neutral", protected: false, minSpacingSeconds: 0, maxUsesPerProject: 0, licence: "User", attribution: "", contentHash: "hash", brands: [], people: [], folderId: "folder", origin: "manual-import", blobId: "blob", createdAt: "2026-01-01T00:00:00Z" };
 
@@ -297,6 +303,32 @@ describe("ShortsEditorView", () => {
     expect(aspect).toHaveValue("16:9"); // native text editing keeps the shortcut
   });
 
+  it("ignores Escape and undo while a dialog is open on top", async () => {
+    vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);
+    render(<ShortsEditorView onJobCreated={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Library/ }));
+    fireEvent.change(await screen.findByLabelText("Library video"), { target: { value: asset.id } });
+    await screen.findByRole("heading", { level: 2, name: asset.title });
+    const aspect = await screen.findByLabelText("Aspect ratio");
+    fireEvent.change(aspect, { target: { value: "1:1" } });
+    const toggle = document.querySelector("[data-property-toggle]")!;
+    const expanded = toggle.getAttribute("aria-expanded");
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.append(dialog);
+    fireEvent.keyDown(dialog, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(aspect).toHaveValue("1:1");
+    expect(toggle).toHaveAttribute("aria-expanded", expanded);
+
+    dialog.remove();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(aspect).toHaveValue("9:16");
+    expect(toggle).not.toHaveAttribute("aria-expanded", expanded);
+  });
+
   it("commits a canceled text drag as one grouped undo action", async () => {
     vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);
     render(<ShortsEditorView onJobCreated={vi.fn()} />);
@@ -473,7 +505,7 @@ describe("ShortsEditorView", () => {
     expect(aspect).toHaveValue("16:9");
     expect(undo).toBeDisabled();
     expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled();
-  });
+  }, 60_000); // 201 full editor renders
 
   it("saves the queued baseline and clears undo and redo after success", async () => {
     vi.mocked(listAssets).mockResolvedValue([{ ...asset, previewUrl: "/preview.mp4" }]);

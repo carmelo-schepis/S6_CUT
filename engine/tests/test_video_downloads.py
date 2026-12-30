@@ -257,6 +257,36 @@ def test_prepare_video_mp4_rejects_non_finite_output_duration(tmp_path: Path, mo
     assert not destination.with_name("published.partial.mp4").exists()
 
 
+def test_progress_update_rejects_non_finite_bytes_before_persist(tmp_path: Path):
+    settings = _media_settings(tmp_path)
+    manager = VideoDownloadManager(settings, MediaSigner(tmp_path / "signing.key", 30))
+    task_id = "f" * 32
+    directory = manager._directory(task_id)
+    directory.mkdir(parents=True)
+    baseline = VideoDownloadTask(
+        id=task_id,
+        url="https://www.youtube.com/watch?v=8xEuFQz4E4A",
+        state="active",
+        phase="downloading",
+        downloaded_bytes=1_024,
+        total_bytes=8_192,
+        percent=12.5,
+        created_at=now_iso(),
+        updated_at=now_iso(),
+    )
+    manager.tasks[task_id] = baseline
+    manager._update(task_id, downloaded_bytes=float("inf"), total_bytes=-1, percent=150.0)
+    updated = manager.get(task_id)
+    assert updated is not None
+    assert updated.downloaded_bytes == 1_024
+    assert updated.total_bytes == 8_192
+    assert updated.percent == 100.0
+    reloaded = VideoDownloadTask.model_validate_json((directory / "state.json").read_text(encoding="utf-8"))
+    assert reloaded.downloaded_bytes == 1_024
+    assert reloaded.total_bytes == 8_192
+    assert reloaded.percent == 100.0
+
+
 def test_startup_validation_rejects_non_finite_final_duration(tmp_path: Path, monkeypatch):
     settings = _media_settings(tmp_path)
     manager = VideoDownloadManager(settings, MediaSigner(tmp_path / "signing.key", 30))

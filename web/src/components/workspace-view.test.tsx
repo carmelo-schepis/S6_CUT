@@ -762,6 +762,21 @@ describe("WorkspaceView – stable responsive media controls", () => {
     expect(screen.queryByText("Loading preview…")).not.toBeInTheDocument();
   });
 
+  it("leaves playback alone when K is pressed in a dialog on top", async () => {
+    renderView();
+    await waitFor(() => expect(document.querySelector(".viewer-frame video")).toBeTruthy());
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockClear();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.append(dialog);
+    fireEvent.keyDown(dialog, { key: "k" });
+    expect(play).not.toHaveBeenCalled();
+    dialog.remove();
+    fireEvent.keyDown(document.body, { key: "k" });
+    await waitFor(() => expect(play).toHaveBeenCalled());
+  });
+
   it("bounds media-error retries and returns to an actionable Play state", async () => {
     renderView();
     const video = await waitFor(() => {
