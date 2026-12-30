@@ -146,6 +146,17 @@ def test_exa_scale_parameter_size_does_not_crash_model_listing(parameter_size: s
     assert [model.id for model in models] == ["large-model"]
 
 
+@pytest.mark.parametrize("parameter_size", ["1.2.3B", ".", "1..5B"])
+def test_unreadable_parameter_size_sorts_as_unknown_instead_of_breaking_the_list(parameter_size: str):
+    save_profile(ollama_url=OLLAMA_URL)
+    Recorder.responder = lambda *_: FakeResponse(200, {"models": [
+        {"name": "odd-model", "capabilities": ["completion"], "details": {"parameter_size": parameter_size}},
+        {"name": "small-model", "capabilities": ["completion"], "details": {"parameter_size": ".5B"}},
+    ]})
+    models = asyncio.run(profiles.ollama_models())
+    assert [model.id for model in models] == ["small-model", "odd-model"]
+
+
 def test_ollama_json_uses_native_chat_and_never_reaches_openrouter():
     save_profile(ollama_url=OLLAMA_URL, ollama_model="llama3.2", openrouter_key="sk-or-test-secret")
     result, usage = asyncio.run(profiles.openrouter_json(
