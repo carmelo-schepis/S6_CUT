@@ -346,12 +346,12 @@ describe("ProcessChecklist – accessibility", () => {
   });
 
   it("announces item progress on active step change", () => {
-    const base: ProcessingStep = { id: "render", label: "Clips rendered", status: "active", currentItem: 2, totalItems: 5, startedAt: "2026-08-13T00:00:00Z" };
+    const base: ProcessingStep = { id: "transcribe", label: "Audio transcribed", status: "active", currentItem: 2, totalItems: 5, startedAt: "2026-08-13T00:00:00Z" };
     const { rerender } = render(<ProcessChecklist steps={[base]} />);
     const live = document.querySelector(".checklist-live")!;
     expect(live.textContent).toBe("");
     rerender(<ProcessChecklist steps={[{ ...base, currentItem: 3 }]} />);
-    expect(live.textContent).toBe("Clips rendered 3 of 5");
+    expect(live.textContent).toBe("Audio transcribed 3 of 5");
   });
 
   it("announces processing paused and resumed", () => {
