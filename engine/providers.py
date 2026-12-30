@@ -311,7 +311,7 @@ class ProfileService:
             model_id = name.strip().removesuffix(":latest")
             details = entry.get("details") if isinstance(entry.get("details"), dict) else {}
             size = re.fullmatch(r"\s*([\d.]+)\s*([KMGTPE]?B?)\s*", str(details.get("parameter_size") or ""), re.I)
-            scale = {"": 1e12, "K": 1e3, "KB": 1e3, "M": 1e6, "MB": 1e6, "B": 1e9, "G": 1e9, "GB": 1e9, "T": 1e12, "TB": 1e12, "P": 1e15, "PB": 1e15}
+            scale = {"": 1e12, "K": 1e3, "KB": 1e3, "M": 1e6, "MB": 1e6, "B": 1e9, "G": 1e9, "GB": 1e9, "T": 1e12, "TB": 1e12, "P": 1e15, "PB": 1e15, "E": 1e18, "EB": 1e18}
             order = float(size.group(1)) * scale[size.group(2).upper()] if size else 1e12
             models[model_id] = (order, OpenRouterModel(
                 id=model_id, name=model_id, context_length=OLLAMA_NUM_CTX, output_modalities=["text"],
