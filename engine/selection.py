@@ -14,7 +14,7 @@ FILLER_WORDS = ("um", "uh", "like", "basically", "actually")
 HOOK_WORDS = {"why", "how", "secret", "never", "best", "worst", "truth", "imagine", "mistake", "here's", "what"}
 PRACTICAL_WORDS = {"step", "first", "second", "because", "means", "example", "learn", "use", "tip", "method"}
 ENERGY_WORDS = {"amazing", "incredible", "crazy", "shocking", "love", "hate", "wow", "huge", "always", "never"}
-CREDIT_WORDS = {"credits", "credit", "cast", "starring", "directed", "written", "copyright", "produced", "end", "fin"}
+CREDIT_WORDS = {"credits", "credit", "cast", "starring", "directed", "written", "copyright", "produced", "fin"}
 TITLE_CARD_PHRASES = ("previously on", "coming soon", "the end", "a film by", "presented by")
 MUSIC_GAP_CREDIT_SECONDS = 0.85
 
