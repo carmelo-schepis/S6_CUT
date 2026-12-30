@@ -39,7 +39,7 @@ test.describe("S6 Cut Help", () => {
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
 
-    const focusables = dialog.locator("button, a[href]");
+    const focusables = dialog.locator("button, a[href], video[controls]");
     await focusables.last().focus();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Close S6 Cut Help" })).toBeFocused();
