@@ -44,6 +44,15 @@ def test_caption_warning_boundaries() -> None:
     assert any(issue["code"] == "too_short" for issue in issues)
 
 
+def test_caption_normalization_preserves_line_breaks_for_readability_qa() -> None:
+    cues, issues = normalize_and_validate([_cue(text="  First   line\r\nSecond\tline  ")], 2)
+    assert cues[0]["text"] == "First line\nSecond line"
+    assert not any(issue["code"] == "too_many_lines" for issue in issues)
+
+    _, issues = normalize_and_validate([_cue(text="First\nSecond\nThird")], 2)
+    assert any(issue["code"] == "too_many_lines" for issue in issues)
+
+
 def test_caption_qa_rejects_non_finite_duration() -> None:
     """Corrupted clip metadata must not let timing checks pass via NaN or infinity."""
     absurd = _cue(end=1_000_000.0)
