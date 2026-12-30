@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,17 @@ def test_manifest_covers_existing_candidates_and_common_complete_sequences() -> 
     assert find_emoji_sequences("? !, .") == []
 
 
+def test_find_emoji_sequences_scans_long_plain_text_in_bounded_time() -> None:
+    """Smart-speech planning scans full cue text; plain transcripts must not devolve into O(n×manifest)."""
+    text = "caption " * 125_000
+    # CPU time, so other work on the machine does not count. The indexed scan needs
+    # about 0.5s; checking every manifest sequence at each character needs over 5s.
+    started = time.process_time()
+    assert find_emoji_sequences(text) == []
+    elapsed = time.process_time() - started
+    assert elapsed < 1.5, f"emoji scan used {elapsed:.3f}s of CPU on {len(text)} code units"
+
+
 def test_sequences_are_matched_whole_and_unsupported_text_is_retained(tmp_path: Path) -> None:
     text = "Hi ❤️ 👩🏽\u200d💻 🤷🏽\u200d♀️ 😂\ufe0f"
     found = find_emoji_sequences(text)
@@ -75,6 +87,7 @@ def test_missing_or_corrupt_bundle_asset_uses_safe_lookup_fallback(tmp_path: Pat
     monkeypatch.setattr(assets, "_ASSET_ROOT", tmp_path)
     assets._manifest.cache_clear()
     assets._verified_asset.cache_clear()
+    assets._emoji_sequence_buckets.cache_clear()
     try:
         assert assets.resolve_emoji("😂") is None
         assert assets.resolve_emoji("😩") is None  # listed but unavailable
@@ -82,6 +95,7 @@ def test_missing_or_corrupt_bundle_asset_uses_safe_lookup_fallback(tmp_path: Pat
         monkeypatch.setattr(assets, "_ASSET_ROOT", original_root)
         assets._manifest.cache_clear()
         assets._verified_asset.cache_clear()
+        assets._emoji_sequence_buckets.cache_clear()
     assert resolve_emoji("😂") is not None
 
 
