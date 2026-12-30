@@ -26,18 +26,26 @@ function deferredScan() {
   return { scan, calls };
 }
 
+function expectControlsListbox(input: HTMLElement) {
+  const listbox = screen.getByRole("listbox", { name: "Model name" });
+  expect(document.getElementById(input.getAttribute("aria-controls")!)).toBe(listbox);
+  return listbox;
+}
+
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("ModelPicker", () => {
   it("shows no list until the scan resolves, then the fresh list and a count", async () => {
     const { scan, calls } = deferredScan();
     render(<Harness scan={scan} />);
-    fireEvent.click(screen.getByRole("combobox", { name: "Model name" }));
+    const input = screen.getByRole("combobox", { name: "Model name" });
+    fireEvent.click(input);
     expect(screen.getByRole("status")).toHaveTextContent("Scanning models…");
-    expect(document.getElementById(screen.getByRole("combobox", { name: "Model name" }).getAttribute("aria-controls")!)).toBe(screen.getByRole("listbox", { name: "Model name" }));
+    expect(expectControlsListbox(input)).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByRole("option")).toBeNull();
     calls[0].resolve([alpha, beta]);
     expect(await screen.findByRole("option", { name: /Alpha/ })).toBeInTheDocument();
+    expect(expectControlsListbox(input)).not.toHaveAttribute("aria-busy");
     expect(screen.getByRole("status")).toHaveTextContent("2 models found");
     expect(screen.getAllByRole("option")).toHaveLength(2);
   });
@@ -83,6 +91,8 @@ describe("ModelPicker", () => {
     expect(screen.getByRole("option", { name: /Beta/ })).toBeInTheDocument();
     fireEvent.change(input, { target: { value: "zzz" } });
     expect(screen.getByRole("status")).toHaveTextContent("No models match your search.");
+    expectControlsListbox(input);
+    expect(screen.queryByRole("option")).toBeNull();
   });
 
   it("picking a model only changes the value; it does not scan or save again", async () => {
@@ -140,9 +150,71 @@ describe("ModelPicker", () => {
     expect(scan).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).toBeNull();
     rerender(<Harness scan={scan} scanBlocked="Add your endpoint to scan its models." />);
-    fireEvent.click(screen.getByRole("combobox", { name: "Model name" }));
+    const input = screen.getByRole("combobox", { name: "Model name" });
+    fireEvent.click(input);
     expect(scan).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent("Add your endpoint to scan its models.");
+    expect(expectControlsListbox(input)).not.toHaveAttribute("aria-busy");
+  });
+
+  it("keeps the controls listbox mounted on an empty scan without autoOption", async () => {
+    render(<Harness scan={vi.fn(async () => [])} />);
+    const input = screen.getByRole("combobox", { name: "Model name" });
+    fireEvent.click(input);
+    expect(await screen.findByRole("status")).toHaveTextContent("No models here.");
+    expectControlsListbox(input);
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("keeps autoOption hidden and unselectable until a scan succeeds", async () => {
+    const { scan, calls } = deferredScan();
+    const onChangeSpy = vi.fn();
+    const { rerender } = render(
+      <Harness scan={scan} autoOption="Auto-detect smallest model" initial="saved/model" onChangeSpy={onChangeSpy} scanBlocked="Add your endpoint to scan its models." />,
+    );
+    const input = screen.getByRole("combobox", { name: "Model name" });
+
+    // Blocked state
+    fireEvent.click(input);
+    expect(screen.getByRole("status")).toHaveTextContent("Add your endpoint to scan its models.");
+    expectControlsListbox(input);
+    expect(screen.queryByRole("option")).toBeNull();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    expect(onChangeSpy).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    // Scanning state
+    rerender(<Harness scan={scan} autoOption="Auto-detect smallest model" initial="saved/model" onChangeSpy={onChangeSpy} scanBlocked={null} />);
+    fireEvent.click(input);
+    expect(screen.getByRole("status")).toHaveTextContent("Scanning models…");
+    expect(expectControlsListbox(input)).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("option")).toBeNull();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    expect(onChangeSpy).not.toHaveBeenCalled();
+    expect(calls[0].signal.aborted).toBe(false);
+
+    // Error state
+    calls[0].reject(new Error("Ollama is offline."));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ollama is offline.");
+    expect(expectControlsListbox(input)).not.toHaveAttribute("aria-busy");
+    expect(screen.queryByRole("option")).toBeNull();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    expect(onChangeSpy).not.toHaveBeenCalled();
+
+    // Retry -> ready state shows autoOption + scanned models
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(expectControlsListbox(input)).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("option")).toBeNull();
+    calls[1].resolve([alpha]);
+    expect(await screen.findByRole("option", { name: /Alpha/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Auto-detect smallest model/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("option")).toHaveLength(2);
   });
 
   it("shows the empty message when the provider lists nothing, and keeps the auto option selectable", async () => {
@@ -168,7 +240,9 @@ describe("ModelPicker", () => {
     render(<Harness scan={scan} initial="typed/value" />);
     fireEvent.click(screen.getByRole("combobox", { name: "Model name" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Ollama is offline. Check the endpoint.");
-    expect(screen.getByRole("combobox", { name: "Model name" })).toHaveValue("typed/value");
+    const input = screen.getByRole("combobox", { name: "Model name" });
+    expect(input).toHaveValue("typed/value");
+    expectControlsListbox(input);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("option", { name: /Alpha/ })).toBeInTheDocument();
     expect(scan).toHaveBeenCalledTimes(2);
