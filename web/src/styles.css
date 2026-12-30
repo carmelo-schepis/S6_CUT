@@ -3219,6 +3219,8 @@ input[type="checkbox"]:checked::before {
 .model-picker-error { display: grid; gap: var(--space-2); justify-items: start; }
 .model-picker-error p { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
 .model-picker-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0; list-style: none; display: grid; align-content: start; gap: 2px; overflow-y: auto; }
+.model-picker-list:empty { flex: 0 0 auto; }
+.model-picker-list:empty:not(:first-child) { margin-top: calc(var(--space-2) * -1); }
 .model-picker-row { display: grid; gap: 2px; min-width: 0; padding: var(--space-2); border-radius: var(--radius-control); color: var(--text); cursor: pointer; }
 .model-picker-row:hover, .model-picker-row.is-active { background: var(--surface-4); }
 .model-picker-row small { color: var(--text-primary); overflow-wrap: anywhere; }
