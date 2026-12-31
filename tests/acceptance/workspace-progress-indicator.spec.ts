@@ -151,8 +151,15 @@ test("renders a stable centered Workspace progress ring at desktop and mobile si
             left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
           }
         }
-        const scale = canvas.width / 28;
-        return { found: right >= 0, left: left / scale, right: (canvas.width - 1 - right) / scale, top: top / scale, bottom: (canvas.height - 1 - bottom) / scale };
+        // The screenshot covers whole CSS pixels, so a ring at a fractional position starts partway into it.
+        const scale = window.devicePixelRatio;
+        const box = document.querySelector("[data-testid='workspace-work-progress']")!.getBoundingClientRect();
+        const ringLeft = box.x - Math.floor(box.x), ringTop = box.y - Math.floor(box.y);
+        return {
+          found: right >= 0,
+          left: left / scale - ringLeft, right: ringLeft + box.width - (right + 1) / scale,
+          top: top / scale - ringTop, bottom: ringTop + box.height - (bottom + 1) / scale,
+        };
       }, shot.toString("base64"));
       // With no digits drawn both gaps come out equal, so insist that something was found.
       expect(gaps.found, `digits of ${value} are drawn`).toBe(true);

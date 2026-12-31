@@ -41,9 +41,11 @@ export function createBoundedRevalidation(load: () => void | Promise<void>) {
   let timer: number | null = null;
   let running = false;
   let pendingAfterFlight = false;
+  let disposed = false;
 
   const run = () => {
     timer = null;
+    if (disposed) return;
     if (running) {
       // A signal arrived while a load is in flight: schedule exactly one
       // follow-up reload once the current load settles.
@@ -54,7 +56,7 @@ export function createBoundedRevalidation(load: () => void | Promise<void>) {
     pendingAfterFlight = false;
     Promise.resolve(load()).finally(() => {
       running = false;
-      if (pendingAfterFlight) {
+      if (pendingAfterFlight && !disposed) {
         pendingAfterFlight = false;
         window.setTimeout(run, 0);
       }
@@ -63,10 +65,12 @@ export function createBoundedRevalidation(load: () => void | Promise<void>) {
 
   return {
     signal() {
+      if (disposed) return;
       if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(run, LIBRARY_REVALIDATE_DEBOUNCE_MS);
     },
     dispose() {
+      disposed = true;
       if (timer !== null) window.clearTimeout(timer);
       timer = null;
       pendingAfterFlight = false;

@@ -47,7 +47,6 @@ class Settings:
     max_queued_jobs: int
     max_upload_bytes: int
     max_source_seconds: int
-    max_output_count: int
     retention_days: int
     max_retained_jobs: int
     media_url_ttl: int
@@ -86,7 +85,6 @@ class Settings:
             max_upload_bytes=max(50_000_000, _int("S6_MAX_UPLOAD_BYTES", 20_000_000_000)),
             max_source_seconds=max(60, _int("S6_MAX_SOURCE_SECONDS", 14_400)),
             max_long_source_seconds=max(60, _int("S6_MAX_LONG_SOURCE_SECONDS", 28_800)),
-            max_output_count=max(1, min(_int("S6_MAX_OUTPUT_COUNT", 30), 60)),
             retention_days=max(1, _int("S6_JOB_RETENTION_DAYS", 30)),
             max_retained_jobs=max(5, _int("S6_MAX_RETAINED_JOBS", 100)),
             media_url_ttl=max(60, _int("S6_MEDIA_URL_TTL_SECONDS", 900)),

@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from engine.app import _project_name, app, db, settings, signer
@@ -922,5 +923,53 @@ def test_overlay_inputs_reject_unsupported_extension(tmp_path: Path) -> None:
     command: list[str] = ["ffmpeg"]
     with pytest.raises(MediaError, match="Unsupported overlay"):
         _overlay_inputs(command, [(tmp_path / "playlist.m3u8", 0.0, 2.0)])
+
+
+def _creation_request(host: str) -> SimpleNamespace:
+    return SimpleNamespace(client=SimpleNamespace(host=host))
+
+
+def test_creation_rate_limit_forgets_idle_clients_but_keeps_active_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Many distinct clients that stopped creating projects must not be tracked forever."""
+    from collections import deque
+    from engine import app as app_module
+
+    now = 10_000.0
+    monkeypatch.setattr(app_module, "_next_creation_sweep", 0.0)
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: now)
+    for index in range(1_100):
+        app_module.creation_times[f"idle-{index}"] = deque([now - 120.0])
+    app_module.creation_times["recent"] = deque([now - 61.0, now - 5.0])
+    app_module.creation_times["at-limit"] = deque([now - 30.0] * 10)
+
+    app_module._rate_limit(_creation_request("new-client"))
+
+    assert set(app_module.creation_times) == {"recent", "at-limit", "new-client"}
+    assert app_module.creation_times["recent"][-1] == now - 5.0
+    with pytest.raises(HTTPException) as blocked:
+        app_module._rate_limit(_creation_request("at-limit"))
+    assert blocked.value.status_code == 429
+
+
+def test_creation_rate_limit_scans_for_idle_clients_at_most_once_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scan blocks the event loop, so it must not run on every creation request."""
+    from collections import deque
+    from engine import app as app_module
+
+    clock = [10_000.0]
+    monkeypatch.setattr(app_module, "_next_creation_sweep", 0.0)
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: clock[0])
+    app_module._rate_limit(_creation_request("first"))
+    idle = {f"idle-{index}" for index in range(1_100)}
+    for key in idle:
+        app_module.creation_times[key] = deque([clock[0] - 120.0])
+
+    clock[0] += 59.0
+    app_module._rate_limit(_creation_request("second"))
+    assert idle <= set(app_module.creation_times)
+
+    clock[0] += 1.5
+    app_module._rate_limit(_creation_request("third"))
+    assert set(app_module.creation_times) == {"second", "third"}
 
 

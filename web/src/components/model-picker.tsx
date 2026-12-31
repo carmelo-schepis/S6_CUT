@@ -40,10 +40,10 @@ export function ModelPicker({ id, label, hint, value, onChange, disabled = false
 
   const query = value.trim().toLowerCase();
   const visible = typed && query ? models.filter((model) => model.id.toLowerCase().includes(query) || model.name.toLowerCase().includes(query)) : models;
-  const rows: Row[] = [
+  const rows: Row[] = phase === "ready" ? [
     ...(autoOption ? [{ key: "auto", value: "", name: autoOption, detail: null }] : []),
     ...visible.map((model) => ({ key: model.id, value: model.id, name: model.name, detail: describe ? describe(model) : null })),
-  ];
+  ] : [];
   const savedMissing = Boolean(savedValue && phase === "ready" && models.length > 0 && !models.some((model) => model.id === savedValue));
 
   const runScan = () => {
@@ -124,14 +124,14 @@ export function ModelPicker({ id, label, hint, value, onChange, disabled = false
           <p role="alert">{error}</p>
           <Button onClick={() => runScan()}>Try again</Button>
         </div>}
-        {phase === "ready" && rows.length > 0 && <ul id={listId} role="listbox" aria-label={label} className="model-picker-list">
+        <ul id={listId} role="listbox" aria-label={label} aria-busy={phase === "scanning" || undefined} className="model-picker-list">
           {rows.map((row, index) => <li key={row.key} id={optionId(index)} role="option" aria-selected={row.value === value}
             className={`model-picker-row${index === active ? " is-active" : ""}`}
             onMouseDown={(event) => event.preventDefault()} onClick={() => pick(row)}>
             <span className="model-picker-name">{row.value === value ? <Check size={13} aria-hidden="true" /> : null}<span>{row.name}</span></span>
             {row.detail && <small>{row.detail}</small>}
           </li>)}
-        </ul>}
+        </ul>
       </div>}
     </div>
     <small id={hintId}>{hint}</small>

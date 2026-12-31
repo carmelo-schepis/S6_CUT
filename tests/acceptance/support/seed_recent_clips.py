@@ -58,11 +58,12 @@ def main() -> None:
     for index in range(15):
         project_id, job_id = str(uuid.uuid4()), str(uuid.uuid4())
         stamp = (now - timedelta(days=30 + index)).isoformat()
-        project = Project(id=project_id, name=f"RC historical stopped {index + 1:02d}", mode="clip", style="educational", state="cancelled_kept", source_name="unavailable historical source.mp4", source_kind="upload", requested_count=1, latest_job_id=job_id, created_at=stamp, updated_at=stamp)
+        project = Project(id=project_id, name=f"RC historical stopped {index + 1:02d}", mode="clip", style="educational", state="cancelled_kept", source_name="unavailable historical source.mp4", source_kind="youtube" if index == 0 else "upload", requested_count=1, latest_job_id=job_id, created_at=stamp, updated_at=stamp)
         download_progress = DownloadProgress(downloaded_bytes=512, total_bytes=1024, percent=50, phase="stopped_partial", last_progress_at=stamp) if index == 0 else None
         job = Job(id=job_id, project_id=project_id, mode="clip", state="cancelled_kept", stage="stopped", stage_label="Stopped before outputs", progress=0, style="educational", download_progress=download_progress, created_at=stamp, updated_at=stamp)
         db.save_project(project)
-        db.save_job(job)
+        # The engine offers Retry import only for a job that kept its import URL.
+        db.save_job(job, {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"} if index == 0 else None)
 
     removable_folder_id = str(uuid.uuid4())
     db.save_folder(LibraryFolder(id=removable_folder_id, name="RC removable folder"))
