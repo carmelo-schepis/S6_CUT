@@ -145,6 +145,41 @@ def test_thumbnail_requests_share_one_inflight_extraction(tmp_path: Path, monkey
     asyncio.run(run())
 
 
+def test_cancelled_thumbnail_wait_clears_failed_inflight_task(tmp_path: Path, monkeypatch) -> None:
+    """A cancelled client must not pin a finished flight entry that blocks retries."""
+    attempts = 0
+
+    async def flaky_extract(source: Path, target: Path, duration: float | None, ffmpeg: str) -> Path:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            await asyncio.sleep(0.15)
+            raise RuntimeError("simulated ffmpeg failure")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\xff\xd8" + b"x" * 1100)
+        return target
+
+    monkeypatch.setattr(thumbnails, "_extract", flaky_extract)
+    blob = "c" * 64
+
+    async def run() -> None:
+        first = asyncio.create_task(
+            thumbnails.get_thumbnail(tmp_path, blob, "blobs/source.mp4", 2, "ffmpeg"),
+        )
+        await asyncio.sleep(0.05)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        await asyncio.sleep(0.2)
+        assert not thumbnails._flights
+        result = await thumbnails.get_thumbnail(tmp_path, blob, "blobs/source.mp4", 2, "ffmpeg")
+        assert result.is_file()
+        assert attempts == 2
+        assert not thumbnails._flights
+
+    asyncio.run(run())
+
+
 def test_thumbnail_cache_identity_is_blob_and_transform_scoped() -> None:
     first = thumbnails.thumbnail_relative("1" * 64)
     second = thumbnails.thumbnail_relative("2" * 64)

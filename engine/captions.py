@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any
+from typing import Any, TypeGuard
 
 _MAX_TEXT = 160
 _MAX_CUES = 500
@@ -16,6 +16,10 @@ _SAFE_MARGIN = 0.05
 _CANVAS = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "16:9": (1920, 1080)}
 # Conservative deterministic layout-risk estimate, not visual confirmation.
 _SAFE_INSET_FRACTION = .05
+
+
+def _is_number(value: Any) -> TypeGuard[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def caption_box(aspect: str, lines: int, longest_line: int | str, *, presentation: str | None = None, style: str | None = None) -> tuple[float, float, float, float] | None:
@@ -87,13 +91,11 @@ def _luminance(rgb: tuple[float, float, float]) -> float:
 
 def contrast_ratio(foreground: str, background: str) -> float | None:
     fg, bg = _rgba(foreground), _rgba(background)
-    if not fg or not bg:
+    # A translucent color is composited over video content that varies by
+    # frame, so its contrast cannot be determined from the configured colors.
+    if not fg or not bg or fg[3] < 1 or bg[3] < 1:
         return None
-    alpha = fg[3] + bg[3] * (1 - fg[3])
-    if alpha <= 0:
-        return None
-    composite = tuple((fg[i] * fg[3] + bg[i] * bg[3] * (1 - fg[3])) / alpha for i in range(3))
-    low, high = sorted((_luminance(composite), _luminance((bg[0], bg[1], bg[2]))))
+    low, high = sorted((_luminance(fg[:3]), _luminance(bg[:3])))
     return (high + .05) / (low + .05)
 
 
@@ -103,7 +105,7 @@ def normalize_text(text: str) -> str:
 
 def qa_cues(cues: list[dict[str, Any]], duration: float, *, aspect: str = "9:16", foreground: str = "#FFFFFF", background: str = "#000000", presentation: str | None = None, style: str | None = None) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
-    duration_ok = isinstance(duration, (int, float)) and math.isfinite(duration) and duration > 0
+    duration_ok = _is_number(duration) and math.isfinite(duration) and duration > 0
     if not duration_ok:
         findings.append({
             "code": "invalid_duration",
@@ -119,20 +121,20 @@ def qa_cues(cues: list[dict[str, Any]], duration: float, *, aspect: str = "9:16"
             findings.append({"code": code, "severity": severity, "cueId": cue_id, "cueIndex": index, "message": message})
         if not text:
             add("empty_text", "error", "Caption text is empty.")
-        if not isinstance(start, (int, float)) or not math.isfinite(start) or start < 0:
+        if not _is_number(start) or not math.isfinite(start) or start < 0:
             add("invalid_start", "error", "Caption start must be finite and non-negative.")
-        if not isinstance(end, (int, float)) or not math.isfinite(end) or end <= (start if isinstance(start, (int, float)) else 0):
+        if not _is_number(end) or not math.isfinite(end) or end <= (start if _is_number(start) else 0):
             add("invalid_end", "error", "Caption end must be greater than start.")
         elif duration_ok and end > duration:
             add("end_beyond_duration", "error", "Caption end exceeds clip duration.")
-        if isinstance(start, (int, float)) and start < previous_end:
+        if _is_number(start) and start < previous_end:
             add("overlap", "error", "Caption cues must not overlap.")
         valid_timing = (
             duration_ok
-            and isinstance(start, (int, float))
+            and _is_number(start)
             and math.isfinite(start)
             and start >= 0
-            and isinstance(end, (int, float))
+            and _is_number(end)
             and math.isfinite(end)
             and end > start
             and end <= duration

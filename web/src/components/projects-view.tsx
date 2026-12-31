@@ -5,7 +5,7 @@ import { DEFAULT_SUBSCRIBE_ANIMATION, isOllamaOn, type BatchMode, type ContentFo
 import { Button, Field, FieldGroup, StepBadge, useSingleFlight } from "./common";
 import { VideoSourcePicker } from "./video-source-picker";
 import { OptionRow } from "./option-row";
-import { VideoOnlyDownload } from "./video-only-download";
+import { isYouTubeUrl, VideoOnlyDownload } from "./video-only-download";
 import { SubscribeAnimationControl } from "./subscribe-animation-control";
 import { RecentClips } from "./recent-clips";
 import { DEFAULT_MUSIC_EDITORIAL_STYLE, MUSIC_EDITORIAL_STYLES, SPEECH_EDITORIAL_STYLES } from "../editorial-styles";
@@ -16,10 +16,6 @@ import { CAPTION_PRESETS, DEFAULT_CAPTION_PRESET, DEFAULT_EMOJI_MODE, DEFAULT_HE
 const RECENT_FOLDER_KEY = "s6-cut.recent-library-folder";
 const PROVIDER_CALLOUT_DISMISSED_KEY = "s6-cut.provider-callout-dismissed";
 const MUSIC_PROFILE_NOTE = "Music / sung vocals always uses Smart transcription locally. VAD disabled; word timestamps retained. Sung words may still be missed or hallucinated, so review outputs.";
-const isYouTubeUrl = (value: string) => {
-  try { const parsed = new URL(value); return parsed.protocol === "https:" && ["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].includes(parsed.hostname.toLowerCase().replace(/^www\./, "")); }
-  catch { return false; }
-};
 
 
 export function ProjectsView({ health, healthChecked = true, providersLoaded = true, hasSelectedProvider = true, selectedProfile = null, onConfigureProviders = () => undefined, onCreated, onSelectLibraryAsset, onReady }: {
@@ -131,7 +127,8 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
   useEffect(() => {
     void listFolders().then((next) => {
       setFolders(next);
-      const recent = localStorage.getItem(RECENT_FOLDER_KEY);
+      let recent: string | null = null;
+      try { recent = localStorage.getItem(RECENT_FOLDER_KEY); } catch { /* Storage can be unavailable in hardened browsers. */ }
       const fallback = next.find((folder) => folder.system || folder.name === "Unsorted") || next[0];
       setLibraryFolderId(next.some((folder) => folder.id === recent) ? recent! : fallback?.id || "");
     }).catch(() => undefined).finally(() => setFoldersLoaded(true));
@@ -160,15 +157,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
     if (sourceType === "file" && !file) return setError("Choose a local video first.");
     if (sourceType === "url") {
       if (!url.trim()) return setError("Paste a supported YouTube URL first.");
-      try {
-        const parsed = new URL(url.trim());
-        const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
-        if (parsed.protocol !== "https:" || !["youtube.com", "m.youtube.com", "youtu.be"].includes(hostname)) {
-          return setError("Only public HTTPS YouTube URLs are supported.");
-        }
-      } catch {
-        return setError("Only public HTTPS YouTube URLs are supported.");
-      }
+      if (!isYouTubeUrl(url)) return setError("Only public HTTPS YouTube URLs are supported.");
     }
       if (!Number.isFinite(requestedCount) || !Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > (batchMode === "high_volume" ? 500 : 30)) return setError(batchMode === "high_volume" ? "High-volume batches support 1–500 requested outputs." : "Standard batches support 1–30 requested outputs.");
       setCount(requestedCount);
@@ -179,7 +168,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
       if (contentFormat === "short" && maxDuration > 180) return setError("Short-form clips can be at most 180 seconds.");
       if (sourceProfile === "music" && musicTopText.length > 100) return setError("Top text must be 100 characters or fewer.");
       if (sourceProfile === "music" && musicTrackFile && musicTrackUrl.trim()) return setError("Choose an MP3 upload or a YouTube song link, not both.");
-      if (sourceProfile === "music" && musicTrackUrl.trim() && !isYouTubeUrl(musicTrackUrl.trim())) return setError("Only public HTTPS YouTube URLs are supported for the background song.");
+      if (sourceProfile === "music" && musicTrackUrl.trim() && !isYouTubeUrl(musicTrackUrl)) return setError("Only public HTTPS YouTube URLs are supported for the background song.");
       if (musicConfigurationMessage) return setError(musicConfigurationMessage);
     setSubmitting(true);
     try {
@@ -200,7 +189,9 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
           ...(sourceProfile === "music" ? { musicPresentation: { version: 1 as const, subtitleTheme: musicTheme, ...(musicLyricAnimation !== "legacy" ? { lyricAnimation: musicLyricAnimation } : {}), ...(musicHookTextEnabled && musicHookFormat !== "plain" ? { hookTextFormat: musicHookFormat } : {}) }, musicTopText: musicHookTextEnabled ? musicTopText : "", musicLyricsLanguage: musicLyricsLanguage || undefined } : {}),
           ...(sourceProfile === "music" ? { musicTrackFile: musicTrackFile || undefined, musicTrackUrl: musicTrackUrl.trim() || undefined, musicTrackSpeed: Number(musicTrackSpeed), musicAudioMode, ...(musicAudioMode === "mix_original" || musicAudioMode === "replace_music_keep_voice" ? { musicSongGain: musicSongVolume / 100 } : {}) } : {}),
         });
-      if (libraryFolderId) localStorage.setItem(RECENT_FOLDER_KEY, libraryFolderId);
+      if (libraryFolderId) {
+        try { localStorage.setItem(RECENT_FOLDER_KEY, libraryFolderId); } catch { /* Storage is optional; project creation must still complete. */ }
+      }
       onCreated(result.project);
     } catch (cause) {
       setError(readableError(cause));

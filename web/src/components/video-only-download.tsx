@@ -6,17 +6,26 @@ import { Button, formatBytes } from "./common";
 
 const STORAGE_KEY = "s6-cut.video-download-only-task";
 
-export function youtubeId(value: string) {
+// Mirrors YOUTUBE_HOSTS in engine/security.py. Match hosts exactly: stripping
+// "www." would let through hosts such as www.music.youtube.com that the engine refuses.
+const YOUTUBE_HOSTS = ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"];
+
+export function isYouTubeUrl(value: string) {
   try {
     const parsed = new URL(value.trim());
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-    const id = host === "youtu.be" ? parsed.pathname.split("/").filter(Boolean)[0]
-      : parsed.pathname === "/watch" ? parsed.searchParams.get("v")
-        : parsed.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1];
-    return parsed.protocol === "https:" && ["youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"].includes(host) && id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    return parsed.protocol === "https:" && YOUTUBE_HOSTS.includes(parsed.hostname);
   } catch {
-    return null;
+    return false;
   }
+}
+
+export function youtubeId(value: string) {
+  if (!isYouTubeUrl(value)) return null;
+  const parsed = new URL(value.trim());
+  const id = parsed.hostname === "youtu.be" ? parsed.pathname.split("/").filter(Boolean)[0]
+    : parsed.pathname === "/watch" ? parsed.searchParams.get("v")
+      : parsed.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1];
+  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
 }
 
 /** Bytes only move while downloading; every other live phase has no honest percentage. */
