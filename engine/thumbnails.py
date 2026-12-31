@@ -13,6 +13,8 @@ TRANSFORM_VERSION = "v1"
 _SAMPLE_TIMEOUT_SECONDS = 4
 _FRAME_TIMEOUT_SECONDS = 12
 _MAX_CONCURRENT = 2
+_VISIBLE_LUMA = 18
+_STILL_FILTER = "scale=480:270:force_original_aspect_ratio=decrease,pad=480:270:(ow-iw)/2:(oh-ih)/2:color=black,format=yuvj420p"
 _slots = asyncio.Semaphore(_MAX_CONCURRENT)
 _flights: dict[str, asyncio.Task[Path]] = {}
 
@@ -64,12 +66,28 @@ def _bounded_duration(duration: float | None) -> float:
     return duration
 
 
-async def _sample_luma(source: Path, point: float, ffmpeg: str) -> int | None:
-    """Return a single-pixel, average-luma sample, bounded by a short timeout."""
+def _open_at(source: Path, point: float, ffmpeg: str) -> tuple[str, ...]:
+    return ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{point:.3f}", "-i", str(source)
+
+
+def _still_output(temp: Path) -> tuple[str, ...]:
+    return "-an", "-frames:v", "1", "-vf", _STILL_FILTER, "-q:v", "4", "-y", str(temp)
+
+
+def _is_still(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size >= 4 and _is_jpeg(path)
+
+
+async def _sample_luma(source: Path, point: float, ffmpeg: str, still: Path | None = None) -> int | None:
+    """Return a single-pixel, average-luma sample, bounded by a short timeout.
+
+    Opening the source and decoding up to the frame is nearly all the work, so
+    the same command can also write that frame to ``still``.
+    """
     process = await asyncio.create_subprocess_exec(
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{point:.3f}",
-        "-i", str(source), "-an", "-frames:v", "1", "-vf", "format=gray,scale=1:1:flags=area",
-        "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
+        *_open_at(source, point, ffmpeg),
+        "-an", "-frames:v", "1", "-vf", "format=gray,scale=1:1:flags=area", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
+        *(_still_output(still) if still else ()),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
     )
     try:
@@ -86,8 +104,8 @@ async def _sample_luma(source: Path, point: float, ffmpeg: str) -> int | None:
 async def _extract(source: Path, target: Path, duration: float | None, ffmpeg: str) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_name(f".{target.stem}.{uuid.uuid4().hex}.tmp.jpg")
-    # Probe four deterministic, duration-bounded samples. Prefer the first
-    # perceptibly non-black frame; if the whole clip is dark, choose its
+    # Probe up to four deterministic, duration-bounded samples and stop at the
+    # first perceptibly non-black frame; if the whole clip is dark, choose its
     # brightest sample. This handles black intros without making a black source
     # frame prevent thumbnail delivery, and stays safe for sub-second clips.
     bounded = _bounded_duration(duration)
@@ -95,15 +113,21 @@ async def _extract(source: Path, target: Path, duration: float | None, ffmpeg: s
     points = sorted({min(upper, max(0.0, value)) for value in (0.5, upper * 0.12, upper * 0.4, upper * 0.75)})
     try:
         async with _slots:
-            samples = [(await _sample_luma(source, point, ffmpeg), point) for point in points]
-            usable = [(luma, point) for luma, point in samples if luma is not None]
+            usable: list[tuple[int, float]] = []
+            for point in points:
+                luma = await _sample_luma(source, point, ffmpeg, temp)
+                if luma is None:
+                    continue
+                if luma >= _VISIBLE_LUMA and _is_still(temp):
+                    os.replace(temp, target)
+                    return target
+                usable.append((luma, point))
             if not usable:
                 raise RuntimeError("Could not decode a video frame for its thumbnail")
-            representative = next((point for luma, point in usable if luma >= 18), max(usable)[1])
+            representative = next((point for luma, point in usable if luma >= _VISIBLE_LUMA), max(usable)[1])
             proc = await asyncio.create_subprocess_exec(
-                ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{representative:.3f}",
-                "-i", str(source), "-an", "-frames:v", "1", "-vf", "scale=480:270:force_original_aspect_ratio=decrease,pad=480:270:(ow-iw)/2:(oh-ih)/2:color=black,format=yuvj420p",
-                "-q:v", "4", "-y", str(temp), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                *_open_at(source, representative, ffmpeg), *_still_output(temp),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             )
             try:
                 await asyncio.wait_for(proc.wait(), timeout=_FRAME_TIMEOUT_SECONDS)
@@ -113,7 +137,7 @@ async def _extract(source: Path, target: Path, duration: float | None, ffmpeg: s
             except BaseException:
                 await _stop_process(proc)
                 raise
-            if proc.returncode != 0 or not temp.is_file() or temp.stat().st_size < 4 or not _is_jpeg(temp):
+            if proc.returncode != 0 or not _is_still(temp):
                 raise RuntimeError("Could not extract a video thumbnail")
             os.replace(temp, target)
             return target

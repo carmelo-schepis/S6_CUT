@@ -24,7 +24,7 @@ const project: Project = {
   sourceName: "source.mp4", sourceKind: "upload", requestedCount: 2, latestJobId: "job",
   createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
 };
-const mode = (name: "Clip" | "Music") => screen.getByRole("button", { name: new RegExp(name === "Clip" ? "^Clip(?: mode)?$" : "^Music(?: / sung vocals)?$", "i") });
+const mode = (name: "Clip" | "Music") => screen.getByRole("button", { name: new RegExp(name === "Clip" ? "^Clip(?: mode)?$" : "^Music mode", "i") });
 const chooseFile = () => fireEvent.change(screen.getByLabelText("Choose video file"), { target: { files: [new File(["video"], "song.mp4", { type: "video/mp4" })] } });
 
 beforeEach(() => { vi.mocked(createClipJob).mockReset(); });

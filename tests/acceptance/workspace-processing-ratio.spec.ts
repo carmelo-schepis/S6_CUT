@@ -134,6 +134,7 @@ test("keeps queued YouTube processing inside the declared output ratio", async (
       .getByRole("button", { name: "Open", exact: true }).click();
     await expect(page.locator(".processing-state")).toBeVisible();
     await expect(page.getByRole("region", { name: "Download status" })).toBeHidden();
+    await expect(page.locator(".processing-state"), "progress stands on the page, not on a card").toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const ordinary = await page.locator(".viewer-frame").evaluate((frame) => {
       const frameBox = frame.getBoundingClientRect();
       const processing = frame.querySelector<HTMLElement>(".processing-state")!;

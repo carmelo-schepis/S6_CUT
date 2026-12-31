@@ -43,26 +43,15 @@ const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:8080";
 
 /** The 4px grid every spacing token in styles.css is a multiple of. */
 const GRID = 4;
-/** `--space-6`: the separation between two status bands, and the viewer's inset. */
+/** `--space-6`: the step between two clips in the film strip, and the viewer's top inset. */
 const BAND_GAP = 24;
-/** `--box-gap`: the space between two boxed sections, and between panes. */
-const BOX_GAP = 16;
-/** The sections drawn as boxes (see "Workspace boxes" in styles.css). `job-strip` is the standalone
- *  band, a direct child of the page (a job with no steps); a band nested in the checklist is part of
- *  the `checklist-panel` box and is not a page band. */
-const BOXED = ["stalled-callout", "job-strip", "notice-panel", "checklist-panel", "workspace-grid", "board-panel"];
-/** `--box-gap` again: the gutter between two boxed panes. */
-const PANE_GUTTER = BOX_GAP;
-/** `--box-radius`: the corner of every boxed section. */
-const BOX_RADIUS = 20;
 /** The height of a pane's first chrome row — tabs, title, toolbar. */
 const CHROME_HEIGHT = 32;
-/** The Projects content column every page shares (`--page-measure` is this
- *  plus the page inset on each side), mirrored by `.topbar`. */
+/** The narrowest full content column; past 1631px it grows with the window (76vw). */
 const CONTENT = 1240;
-/** `--ws-rail-left` / `--ws-rail-right` above the 1180px breakpoint. */
-const RAIL_LEFT = 320;
-const RAIL_RIGHT = 380;
+const contentColumn = (width: number) => Math.min(Math.max(CONTENT, width * 0.76), 1720);
+
+const TRANSPARENT = /rgba\(0, 0, 0, 0\)|transparent/;
 
 const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
 
@@ -176,16 +165,16 @@ test.describe("workspace design system", () => {
 
       const where = `${width}x${height}`;
       expect(guides.container, `${where}: workspace container`).not.toBeNull();
-      expect(parseFloat(guides.container!.maxWidth), `${where}: the workspace uses the shared measure`).toBeCloseTo(CONTENT + 2 * guides.inset, 0);
+      expect(parseFloat(guides.container!.maxWidth), `${where}: the workspace uses the shared measure`).toBeCloseTo(contentColumn(width) + 2 * guides.inset, 0);
       // …so its content column is exactly the Projects column.
-      expect(guides.container!.right - guides.container!.left, `${where}: content column`).toBeLessThanOrEqual(CONTENT + 1);
+      expect(guides.container!.right - guides.container!.left, `${where}: content column`).toBeLessThanOrEqual(contentColumn(width) + 1);
       expect(Math.abs(guides.container!.left - guides.topbar!.left), `${where}: page and topbar start on different columns`).toBeLessThanOrEqual(1);
       expect(Math.abs(guides.container!.right - guides.topbar!.right), `${where}: page and topbar end on different columns`).toBeLessThanOrEqual(1);
       expect(guides.overflow, `${where}: the document scrolls horizontally`).toBeLessThanOrEqual(0);
     }
   });
 
-  test("every band of the page separates by a 24px band gap or a 16px box gap", async ({ page }) => {
+  test("bands are held apart by space alone, and a new part of the page gets the biggest gap", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openWorkspace(page, projectName!);
 
@@ -193,15 +182,25 @@ test.describe("workspace design system", () => {
       .filter((element) => element.getClientRects().length > 0)
       .map((element) => {
         const rect = element.getBoundingClientRect();
-        return { cls: String(element.className).split(" ")[0], top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width };
+        const style = getComputedStyle(element);
+        return { cls: String(element.className).split(" ")[0], top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width, background: style.backgroundColor, shadow: style.boxShadow };
       }));
 
     expect(bands.length, "expected the command bar, the progress panel, the grid and the board").toBeGreaterThanOrEqual(4);
-
-    for (let index = 1; index < bands.length; index += 1) {
-      const gap = bands[index].top - bands[index - 1].bottom;
-      const expected = BOXED.includes(bands[index].cls) ? BOX_GAP : BAND_GAP;
-      expect(gap, `gap between .${bands[index - 1].cls} and .${bands[index].cls}`).toBeCloseTo(expected, 0);
+    const gapBefore = (cls: string) => {
+      const index = bands.findIndex((band) => band.cls === cls);
+      return bands[index].top - bands[index - 1].bottom;
+    };
+    const notes = gapBefore("checklist-panel");
+    const panes = gapBefore("workspace-grid");
+    const board = gapBefore("board-panel");
+    expect(notes, "the progress line belongs to the header").toBeGreaterThanOrEqual(12);
+    expect(panes, "the panes stand clear of the notes").toBeGreaterThan(notes);
+    expect(panes, "the panes start a new part of the page").toBeGreaterThanOrEqual(48);
+    expect(board, "the clip board is a new part of the page").toBeGreaterThanOrEqual(panes);
+    for (const band of bands) {
+      expect(band.background, `.${band.cls} paints a surface`).toMatch(TRANSPARENT);
+      expect(band.shadow, `.${band.cls} draws an edge`).toBe("none");
     }
     // Every band starts on the same column and runs the full measure.
     expect(spread(bands.map((band) => band.left)), "bands start on different columns").toBeLessThanOrEqual(1);
@@ -220,27 +219,26 @@ test.describe("workspace design system", () => {
         return {
           cls: String(panel.className).split(" ")[0],
           left: rect.left, right: rect.right, width: rect.width, height: rect.height,
-          radius: style.borderRadius,
+          background: style.backgroundColor,
         };
       });
       return { columns, panels };
     });
 
     expect(grid.panels.length, "three panels").toBe(3);
-    expect(grid.columns[0], "left rail width").toBeCloseTo(RAIL_LEFT, 1);
-    expect(grid.columns[2], "right rail width").toBeCloseTo(RAIL_RIGHT, 1);
+    expect(grid.columns[1], "the video has the widest pane").toBeGreaterThan(Math.max(grid.columns[0], grid.columns[2]));
     for (const [index, column] of grid.columns.entries()) {
       // Sub-pixel column edges are what put each panel's hairlines on a
       // different physical column; a fractional track is the defect itself.
       expect(Math.abs(column - Math.round(column)), `column ${index} (${column}px) is fractional`).toBeLessThanOrEqual(0.5);
     }
 
-    // Boxed panes: one 16px gutter apart, each in its own rounded box.
-    for (let index = 1; index < grid.panels.length; index += 1) {
-      expect(grid.panels[index].left - grid.panels[index - 1].right, `gutter between panel ${index - 1} and ${index}`).toBeCloseTo(PANE_GUTTER, 0);
-    }
+    // Open panes: one gutter, wide enough to part them without a line or a fill.
+    const gutters = grid.panels.slice(1).map((panel, index) => panel.left - grid.panels[index].right);
+    expect(Math.min(...gutters), "the panes run into each other").toBeGreaterThanOrEqual(32);
+    expect(spread(gutters), "gutters differ").toBeLessThanOrEqual(1);
     expect(spread(grid.panels.map((panel) => panel.height)), "panels are different heights").toBeLessThanOrEqual(1);
-    for (const panel of grid.panels) expect(panel.radius, `.${panel.cls} is a rounded box`).toBe(`${BOX_RADIUS}px`);
+    for (const panel of grid.panels) expect(panel.background, `.${panel.cls} paints a surface`).toMatch(TRANSPARENT);
   });
 
   test("panel chrome sits on its pane's text column, at one height", async ({ page }) => {
@@ -313,9 +311,8 @@ test.describe("workspace design system", () => {
     // A finished run is one line: the heading, its count and a toggle. The
     // 280-340px budget belongs to a run in progress (vertical-progress.spec.ts).
     const folded = await box(page, ".checklist-panel");
-    // One line of heading plus the box's 12px top and bottom padding and 1px edges.
-    expect(folded.height, "a finished ledger is one line").toBeLessThanOrEqual(40 + 2 * 12 + 2);
-    expect(folded.radius, "progress panel is a rounded box").toBe(BOX_RADIUS);
+    expect(folded.height, "a finished ledger is one line").toBeLessThanOrEqual(40);
+    expect(folded.background, "the progress line paints a surface").toMatch(TRANSPARENT);
     await expect(page.locator(".checklist-count")).toHaveText(/^\d+ of \d+ complete$/);
     const toggle = page.getByRole("button", { name: "Show steps" });
     await toggle.click();

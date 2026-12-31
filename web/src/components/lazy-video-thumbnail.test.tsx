@@ -37,6 +37,20 @@ describe("LazyVideoThumbnail still-image mode", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Thumbnail unavailable");
   });
 
+  it("fills the bars beside an upright picture once its still has loaded, and leaves a wide one alone", () => {
+    const { container, rerender } = render(<LazyVideoThumbnail thumbnailSrc="/signed/still.jpg" className="card" pictureRatio={9 / 16} />);
+    const frame = container.firstElementChild as HTMLElement;
+    expect(frame.className).toBe("card");
+    fireEvent.load(screen.getByRole("img"));
+    expect(frame.className).toBe("card still-filled");
+    expect(frame.style.getPropertyValue("--still")).toBe('url("/signed/still.jpg")');
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+
+    rerender(<LazyVideoThumbnail thumbnailSrc="/signed/still.jpg" className="card" pictureRatio={16 / 9} />);
+    expect(frame.className).toBe("card");
+    expect(frame.style.getPropertyValue("--still")).toBe("");
+  });
+
   it("retains the legacy video-only mode for callers without a still URL", () => {
     const { container } = render(<LazyVideoThumbnail src="/signed/playback.mp4" label="Playable preview" />);
     expect(container.querySelector("video")).toHaveAttribute("src", "/signed/playback.mp4");

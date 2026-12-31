@@ -25,7 +25,7 @@ const project: Project = {
   sourceName: "source.mp4", sourceKind: "upload", requestedCount: 5, latestJobId: "job",
   createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
 };
-const mode = (name: "Clip" | "Music") => screen.getByRole("button", { name: new RegExp(name === "Clip" ? "^Clip(?: mode)?$" : "^Music(?: / sung vocals)?$", "i") });
+const mode = (name: "Clip" | "Music") => screen.getByRole("button", { name: new RegExp(name === "Clip" ? "^Clip(?: mode)?$" : "^Music mode", "i") });
 const chooseFile = () => fireEvent.change(screen.getByLabelText("Choose video file"), { target: { files: [new File(["video"], "talk.mp4", { type: "video/mp4" })] } });
 const group = (name: string) => within(screen.getByRole("group", { name }));
 const pressed = (name: string, option: string) => group(name).getByRole("button", { name: new RegExp(`^${option}$`) });

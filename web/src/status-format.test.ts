@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DownloadProgress, Job } from "./types";
-import { downloadFacts, downloadPhaseLabel, formatBytes, formatEta, formatSeconds, groupWarnings, jobFacts, statesCount } from "./status-format";
+import { downloadFacts, downloadPhaseLabel, formatBytes, formatEta, formatSeconds, groupWarnings, isRoutineNote, jobFacts, statesCount } from "./status-format";
 
 const download: DownloadProgress = {
   downloadedBytes: 148_100_000,
@@ -58,6 +58,11 @@ describe("groupWarnings", () => {
     const groups = groupWarnings(["Planned 5 windows", "Clip 1: No speech", "3 recorded outputs missing"]);
     expect(groups.map((group) => group.message)).toEqual(["Planned 5 windows", "No speech", "3 recorded outputs missing"]);
     expect(groups[0].scope).toBeNull();
+  });
+
+  it("tells notes about how a run went from things to check", () => {
+    expect(["Reused a validated local transcript cache entry.", "Planned 2 windows within 8s-10s; unused source time is distributed evenly between clip windows.", "Fast mode skips caption transcription and rendering; choose Smart mode for captions."].every(isRoutineNote)).toBe(true);
+    expect(["Source is 1920×1076, below the 1080×1920 delivery canvas; output was upscaled and may have reduced detail.", "2 recorded output(s) missing from disk.", ""].some(isRoutineNote)).toBe(false);
   });
 
   it("ignores blank warnings", () => {

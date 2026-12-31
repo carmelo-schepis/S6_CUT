@@ -5,6 +5,8 @@ RUN npm ci --ignore-scripts
 COPY web ./web
 COPY LOGO ./LOGO
 RUN npm run build
+# nginx sends these copies to browsers that accept gzip (gzip_static).
+RUN find web/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.webmanifest' -o -name '*.ttf' \) -exec gzip -9 -k {} +
 
 FROM nginxinc/nginx-unprivileged:1.29.5-alpine
 USER root

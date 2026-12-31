@@ -43,6 +43,41 @@ def test_thumbnail_extraction_is_real_jpeg_and_reuses_cache(tmp_path: Path) -> N
     assert not list(target.parent.glob("*.tmp.jpg"))
 
 
+@pytest.mark.parametrize("video,commands", [
+    ("color=c=0xD02020:s=360x640:r=24:d=10", 1),
+    ("color=c=black:s=360x640:r=24:d=1,tpad=stop_duration=9:stop_mode=add:color=0xD02020", 2),
+    ("color=c=0x080808:s=360x640:r=24:d=10", 5),
+], ids=["bright", "black intro", "dark throughout"])
+def test_thumbnail_starts_ffmpeg_only_until_it_has_a_visible_frame(tmp_path: Path, monkeypatch, video: str, commands: int) -> None:
+    """Each start opens and decodes the source again, so a normal clip gets one."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("real FFmpeg thumbnail extraction requires ffmpeg")
+    source = tmp_path / "source.mp4"
+    subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-f", "lavfi", "-i", video, "-c:v", "libx264", "-pix_fmt", "yuv420p", str(source)], check=True)
+    started: list[tuple[str, ...]] = []
+    create_process = asyncio.create_subprocess_exec
+
+    async def counted(*command, **kwargs):
+        started.append(command)
+        return await create_process(*command, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", counted)
+    target = asyncio.run(thumbnails._extract(source, tmp_path / "cache" / "still.jpg", 10, ffmpeg))
+
+    assert len(started) == commands
+    # The still is the frame at the chosen point, exactly as a separate extraction writes it.
+    point = started[-1][started[-1].index("-ss") + 1]
+    alone = tmp_path / "alone.jpg"
+    subprocess.run([
+        ffmpeg, "-loglevel", "error", "-ss", point, "-i", str(source), "-an", "-frames:v", "1", "-vf",
+        "scale=480:270:force_original_aspect_ratio=decrease,pad=480:270:(ow-iw)/2:(oh-ih)/2:color=black,format=yuvj420p",
+        "-q:v", "4", "-y", str(alone),
+    ], check=True)
+    assert target.read_bytes() == alone.read_bytes()
+    assert not list(target.parent.glob("*.tmp.jpg"))
+
+
 def test_extraction_publishes_only_complete_temp_file(tmp_path: Path, monkeypatch) -> None:
     target = tmp_path / "cache" / "still.jpg"
     source = tmp_path / "source.mp4"

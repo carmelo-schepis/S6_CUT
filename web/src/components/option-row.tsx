@@ -10,7 +10,7 @@ import { ChevronDown } from "lucide-react";
 export function OptionRow({ id, title, summary, open, onToggle, children }: {
   id: string;
   title: string;
-  summary: string;
+  summary: ReactNode;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;

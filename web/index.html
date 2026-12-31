@@ -12,6 +12,8 @@
     <meta name="apple-mobile-web-app-title" content="S6_cut" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="stylesheet" href="/startup.css?v=9" />
+    <!-- The first screen waits for this picture, so fetch it alongside the script. iPhones and iPads use another one. -->
+    <link rel="preload" as="image" href="/projects-wallpaper.jpg" media="(min-width: 821px) and (hover: hover)" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />

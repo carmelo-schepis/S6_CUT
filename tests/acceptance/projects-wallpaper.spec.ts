@@ -17,7 +17,7 @@ test("Projects wallpaper keeps its tint and parallax and fades on tab changes", 
     };
   });
   expect(projectsStyle.backgroundImage).toContain("projects-wallpaper.jpg");
-  expect(projectsStyle.backgroundImage).toContain("linear-gradient(rgba(0, 0, 0, 0.62)");
+  expect(projectsStyle.backgroundImage).toContain("linear-gradient(rgba(0, 0, 0, 0.66)");
   expect(projectsStyle.transitionDuration).toBe("1s");
   await expect.poll(() => wallpaper.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
 

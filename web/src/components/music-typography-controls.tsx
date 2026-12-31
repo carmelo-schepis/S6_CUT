@@ -53,7 +53,7 @@ export function LyricAnimationPreview({ animation, theme }: { animation: MusicLy
 export function MusicLyricAnimationPicker({ value, theme, onChange }: { value: MusicLyricAnimation; theme: MusicTheme; onChange: (value: MusicLyricAnimation) => void }) {
   return <div className="music-motion-picker">
     <p className="music-theme-group-label">Lyric animation</p>
-    <div role="group" aria-label="Lyric animation" className="music-animation-options">
+    <div role="group" aria-label="Lyric animation" className="music-animation-options choices">
       {LYRIC_ANIMATIONS.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={value === item.id} className={value === item.id ? "active" : ""} onClick={() => onChange(item.id)}><strong>{item.label}</strong><small>{item.note}</small></button>)}
     </div>
     <LyricAnimationPreview animation={value} theme={theme} />
@@ -64,7 +64,7 @@ export function MusicLyricAnimationPicker({ value, theme, onChange }: { value: M
 export function MusicHookFormatPicker({ value, onChange }: { value: MusicHookTextFormat; onChange: (value: MusicHookTextFormat) => void }) {
   return <div className="music-hook-format">
     <p className="music-theme-group-label">Hook text format</p>
-    <div role="group" aria-label="Hook text format" className="music-animation-options">
+    <div role="group" aria-label="Hook text format" className="music-animation-options choices">
       {HOOK_TEXT_FORMATS.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={value === item.id} className={value === item.id ? "active" : ""} onClick={() => onChange(item.id)}><strong>{item.label}</strong><small>{item.note}</small></button>)}
     </div>
     <div className={`hook-format-sample ${value === "white_banner" ? "is-banner" : "is-plain"}`} role="img" aria-label={value === "white_banner" ? "Sample white banner above the footage" : "Sample plain hook text above the footage"}>

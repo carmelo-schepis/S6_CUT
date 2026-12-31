@@ -181,10 +181,10 @@ test.describe("engine startup", () => {
         return [...document.querySelectorAll("body *")]
           .filter((element) => visible(element) && pattern.test(element.textContent || "")
             && ![...element.querySelectorAll("*")].some((child) => visible(child) && pattern.test(child.textContent || "")))
-          .map((element) => `${element.tagName.toLowerCase()}.${(element.className || "").toString().split(" ")[0]}`);
+          .map((element) => element.closest(".engine-startup") ? "engine-startup" : `${element.tagName.toLowerCase()}.${(element.className || "").toString().split(" ")[0]}`);
       });
       expect(messages, `${width}px startup messages: ${messages.join(", ")}`).toHaveLength(1);
-      expect(messages[0]).toContain("engine-startup");
+      expect(messages[0]).toBe("engine-startup");
       await page.unrouteAll({ behavior: "ignoreErrors" });
     }
   });

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+
+/**
+ * A still is 16:9 with the picture centred between black bars. With the picture's
+ * own shape, `.still-filled` can put a blurred copy of it where the bars are.
+ */
+export const barFill = (still: string, pictureRatio?: number | null) =>
+  pictureRatio != null && pictureRatio < 1.7 ? { "--still": `url("${still}")`, "--output-ratio": pictureRatio } as CSSProperties : undefined;
 
 /**
  * A card thumbnail is deliberately not a media player. It receives a signed
@@ -6,7 +13,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
  * bounds range requests in large boards and drops the resource again when a
  * card is far away.
  */
-export function LazyVideoThumbnail({ src, thumbnailSrc, className, videoClassName, label, onError, onRenew, children }: { src?: string | null; thumbnailSrc?: string | null; className?: string; videoClassName?: string; label?: string; onError?: () => void; onRenew?: () => Promise<string | null>; children?: ReactNode }) {
+export function LazyVideoThumbnail({ src, thumbnailSrc, className, videoClassName, label, pictureRatio, onError, onRenew, children }: { src?: string | null; thumbnailSrc?: string | null; className?: string; videoClassName?: string; label?: string; pictureRatio?: number | null; onError?: () => void; onRenew?: () => Promise<string | null>; children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [stableSrc] = useState(src);
@@ -46,7 +53,9 @@ export function LazyVideoThumbnail({ src, thumbnailSrc, className, videoClassNam
     video.load();
   }, [nearViewport]);
 
-  return <div ref={containerRef} className={className}>
+  const fill = nearViewport && imageLoaded && currentThumbnail ? barFill(currentThumbnail, pictureRatio) : undefined;
+
+  return <div ref={containerRef} className={fill ? `${className ?? ""} still-filled` : className} style={fill}>
     {nearViewport && currentThumbnail ? <>
       <img className={videoClassName} src={currentThumbnail} alt={label || "Video thumbnail"} onLoad={() => setLoadedSrc(currentThumbnail)} onError={() => {
         if (!renewalAttempted.current && onRenew) {
@@ -65,4 +74,15 @@ export function LazyVideoThumbnail({ src, thumbnailSrc, className, videoClassNam
     </> : nearViewport && stableSrc && <video ref={videoRef} className={videoClassName} src={stableSrc} muted playsInline preload="metadata" aria-hidden={label ? undefined : true} aria-label={label} tabIndex={-1} onError={onError} />}
     {children}
   </div>;
+}
+
+/**
+ * A finished video as its still, a few kilobytes, with the video's own first
+ * frame standing in when the engine has no still or the still is gone.
+ */
+export function StillOrVideo({ thumbnailSrc, label, ...props }: Omit<Parameters<typeof LazyVideoThumbnail>[0], "onRenew">) {
+  const [stillFailed, setStillFailed] = useState(false);
+  return thumbnailSrc && !stillFailed
+    ? <LazyVideoThumbnail key="still" {...props} src={null} thumbnailSrc={thumbnailSrc} label={label} onError={() => setStillFailed(true)} />
+    : <LazyVideoThumbnail key="video" {...props} />;
 }

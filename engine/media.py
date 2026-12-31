@@ -19,6 +19,7 @@ import wave
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,16 @@ DELIVERY_PRESET_BY_FORMAT = {"long": "medium"}
 def delivery_preset(content_format: str | None) -> str:
     return DELIVERY_PRESET_BY_FORMAT.get(content_format or "", DELIVERY_PRESET)
 
+
+def _encoder_effort(preset: str) -> list[str]:
+    """The preset, with `slow` held to 4 reference frames instead of 5.
+
+    A fifth frame pushes a Full HD clip to H.264 level 5.0, which some phones, TVs
+    and upload services refuse; 4 is level 4.0. It also takes about 8% less encoder
+    time for the same picture. Fewer save more, but fast flicker then grows sixfold.
+    """
+    return ["-preset", preset, *(["-refs", "4"] if preset == "slow" else [])]
+
 DELIVERY_CRF = "18"
 SHORT_FORM_SUBTITLE_SIZE_MULTIPLIER = 1.15
 DELIVERY_AUDIO_CODEC = "aac"
@@ -93,6 +104,10 @@ BACKGROUND_BLUR_SIGMA = 30
 BACKGROUND_BLUR_STEPS = 2
 BACKGROUND_BLUR_FILTER = f"gblur=sigma={BACKGROUND_BLUR_SIGMA}:steps={BACKGROUND_BLUR_STEPS}"
 BACKGROUND_OVERSCAN_FACTOR = 1.12
+# x264 spends extra bits on smooth areas. On the blurred backdrop that took half
+# of a vertical render and left the blur about 10 dB cleaner than the footage in
+# front of it. This many QP steps bring it back to just above the footage.
+BACKDROP_QP_OFFSET = 8
 PARTIAL_FILL_VERTICAL_OCCUPANCY = 0.75
 CREDIT_BOTTOM_INSET_RATIO = 0.0125
 CREDIT_MIN_MARGIN = 12
@@ -389,7 +404,9 @@ def available(command: str) -> bool:
 def run(command: list[str], *, cwd: Path | None = None, timeout: int = 3600, cancellation_callback: Callable[[], bool] | None = None) -> subprocess.CompletedProcess[str]:
     try:
         if cancellation_callback is None:
-            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False)
+            # Large memory pages for FFmpeg's frame buffers: about 5% less render time, identical output.
+            environment = {"GLIBC_TUNABLES": "glibc.malloc.hugetlb=1", **os.environ}
+            result = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True, timeout=timeout, check=False)
         else:
             process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             readers: list[TailReader] = []
@@ -1142,6 +1159,25 @@ def _transcription_passes(path: Path, window_duration: float | None) -> Iterable
             index += 1
 
 
+def _whisper_cpu_threads() -> int:
+    """One Whisper thread per physical core, up to CTranslate2's own default of four.
+
+    Hyper-threads share the arithmetic units Whisper lives on, so on a two-core
+    CPU the default four threads take a third longer than two. Zero keeps the
+    default where cores are not reported (ARM, macOS) or OMP_NUM_THREADS is set.
+    """
+    if os.environ.get("OMP_NUM_THREADS"):
+        return 0
+    try:
+        info = Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    cores, siblings = (re.search(rf"^{name}\s*: ([1-9]\d*)$", info, re.M) for name in ("cpu cores", "siblings"))
+    if not cores or not siblings:
+        return 0
+    return min(4, max(1, (os.cpu_count() or 1) * int(cores[1]) // int(siblings[1])))
+
+
 def transcribe(
     path: Path,
     settings: Settings,
@@ -1251,6 +1287,7 @@ def transcribe(
                 run_model,
                 device=run_device,
                 compute_type=run_compute,
+                cpu_threads=_whisper_cpu_threads(),
                 download_root=str(settings.data_path / "models"),
             )
             _whisper_models[model_key] = model
@@ -3234,6 +3271,23 @@ def _overlay_inputs(command: list[str], overlays: list[tuple[Path, float, float]
             raise MediaError("Unsupported overlay media type")
 
 
+def _blurred_background_filter(target_width: int, target_height: int) -> str:
+    """Undarkened, blurred backdrop that fills the canvas behind a fitted picture."""
+    # Overscale before blurring and cropping so the Gaussian edge softening stays
+    # outside the delivery canvas.
+    width = max(target_width + 2, math.ceil(target_width * BACKGROUND_OVERSCAN_FACTOR / 2) * 2)
+    height = max(target_height + 2, math.ceil(target_height * BACKGROUND_OVERSCAN_FACTOR / 2) * 2)
+    # Take the strip that reaches the canvas before scaling. Scaling the whole
+    # picture first sent a landscape source through a 4K frame whose sides were
+    # then discarded. Bilinear is enough under a blur this wide.
+    return (
+        f"[background]crop='min(iw,2*ceil(ih*{width}/{height}/2))':'min(ih,2*ceil(iw*{height}/{width}/2))',"
+        f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=bilinear,"
+        f"crop={width}:{height},{BACKGROUND_BLUR_FILTER},"
+        f"crop={target_width}:{target_height}:(iw-{target_width})/2:(ih-{target_height})/2,setsar=1[bg];"
+    )
+
+
 def _source_layout_filter(src_width: int, src_height: int, target_width: int, target_height: int, *, centered_partial_fill: bool = False, sample_aspect_ratio: float = 1.0) -> str:
     """Keep the complete source visible, optionally using a centered partial fill."""
     dimensions: list[int] = []
@@ -3259,34 +3313,115 @@ def _source_layout_filter(src_width: int, src_height: int, target_width: int, ta
             raise MediaError("Invalid source sample aspect ratio")
         if abs((source_aspect * sar) / (16 / 9) - 1) <= 0.02:
             foreground_height = round(target_height * PARTIAL_FILL_VERTICAL_OCCUPANCY / 2) * 2
-            background_width = max(target_width + 2, math.ceil(target_width * BACKGROUND_OVERSCAN_FACTOR / 2) * 2)
-            background_height = max(target_height + 2, math.ceil(target_height * BACKGROUND_OVERSCAN_FACTOR / 2) * 2)
             normalize_sar = "setsar=1," if abs(sar - 1.0) < 1e-9 else "scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,"
             return (
                 f"{normalize_sar}split=2[foreground][background];"
-                f"[background]scale={background_width}:{background_height}:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop={background_width}:{background_height},{BACKGROUND_BLUR_FILTER},"
-                f"crop={target_width}:{target_height}:(iw-{target_width})/2:(ih-{target_height})/2,setsar=1[bg];"
+                f"{_blurred_background_filter(target_width, target_height)}"
                 f"[foreground]scale=-2:{foreground_height}:flags=lanczos,"
                 f"crop={target_width}:{foreground_height}:(iw-{target_width})/2:0,setsar=1[fg];"
-                "[bg][fg]overlay=(W-w)/2:(H-h)/2:format=auto,setsar=1[base]"
+                "[bg][fg]overlay=(W-w)/2:(H-h)/2:format=yuv420,setsar=1[base]"
             )
     if abs(source_aspect / target_aspect - 1) <= 0.12:
         return f"scale={target_width}:{target_height}:force_original_aspect_ratio=increase:flags=lanczos,crop={target_width}:{target_height},setsar=1[base]"
-    # Overscale the undarkened background before blurring and cropping so the
-    # Gaussian edge softening stays outside the delivery canvas. The fitted
-    # foreground remains a separate sharp branch; captions and later overlays
-    # are applied after this composition by the shared render filters.
-    background_width = max(target_width + 2, math.ceil(target_width * BACKGROUND_OVERSCAN_FACTOR / 2) * 2)
-    background_height = max(target_height + 2, math.ceil(target_height * BACKGROUND_OVERSCAN_FACTOR / 2) * 2)
+    # The fitted foreground remains a separate sharp branch; captions and later
+    # overlays are applied after this composition by the shared render filters.
+    # Compositing in yuv420 matches the delivery format: `format=auto` carried an
+    # opaque alpha plane through every later filter for identical pixels.
     return (
         "split=2[foreground][background];"
-        f"[background]scale={background_width}:{background_height}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={background_width}:{background_height},{BACKGROUND_BLUR_FILTER},"
-        f"crop={target_width}:{target_height}:(iw-{target_width})/2:(ih-{target_height})/2,setsar=1[bg];"
+        f"{_blurred_background_filter(target_width, target_height)}"
         f"[foreground]scale={target_width}:{target_height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-        "setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2:format=auto,setsar=1[base]"
+        "setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2:format=yuv420,setsar=1[base]"
     )
+
+
+def _drawn_blocks(script: Path | None, columns: int, rows: int, duration: float, settings: Settings) -> bytearray | None:
+    """One byte per 16 px block, non-zero where a burn-in script ever draws, plus a block of margin.
+
+    libass answers this itself, so every caption style, plate, banner and credit is
+    covered. The bottom scrim is left out because it only shades the backdrop
+    smoothly. None means the question could not be answered.
+    """
+    if script is None:
+        return bytearray(columns * rows)
+    lines = [line for line in script.read_text(encoding="utf-8").splitlines() if ",Scrim,," not in line]
+    if not any(line.startswith("Dialogue:") for line in lines):
+        return bytearray(columns * rows)
+    # The briefest caption lasts 50 ms, so a look every 40 ms never misses one.
+    frames = max(1, math.ceil(duration * 25))
+    text_only = script.with_suffix(".mask.ass")
+    try:
+        text_only.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        result = subprocess.run(
+            [settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=0x808080:s={columns * 4}x{rows * 4}:r=25:d={frames / 25}",
+             "-vf", f"subtitles={text_only.name},extractplanes=y,lut=c0='abs(val-126)',lagfun=decay=1,trim=start_frame={frames - 1},scale={columns}:{rows}:flags=area,dilation",
+             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"],
+            cwd=script.parent, capture_output=True, timeout=300, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        text_only.unlink(missing_ok=True)
+    return bytearray(result.stdout) if result.returncode == 0 and len(result.stdout) == columns * rows else None
+
+
+def _backdrop_regions(drawn: bytearray, picture: tuple[int, int, int, int], columns: int, rows: int) -> list[str]:
+    """``addroi`` filters for the backdrop blocks that hold neither picture nor drawing."""
+    left, top, right, bottom = picture
+    regions = []
+    for _, group in groupby(range(rows), key=lambda row: (top <= row < bottom, any(drawn[row * columns:(row + 1) * columns]))):
+        band = list(group)
+        used = [
+            column for column in range(columns)
+            if (top <= band[0] < bottom and left <= column < right) or any(drawn[row * columns + column] for row in band)
+        ]
+        for first, last in ((0, used[0]), (used[-1] + 1, columns)) if used else ((0, columns),):
+            if last > first:
+                regions.append(f"addroi={first * 16}:{band[0] * 16}:{(last - first) * 16}:{len(band) * 16}:qoffset={BACKDROP_QP_OFFSET}/51")
+    return regions
+
+
+def _backdrop_effort_filter(
+    graph: str, source_dimensions: tuple[int, int], width: int, height: int, duration: float, script: Path | None,
+    settings: Settings, *, boxes: Iterable[tuple[int, int, int, int]] = (),
+    subscribe_animations: Iterable[tuple[int, float, float, int, int]] = (),
+) -> str:
+    """Lower encoder effort on bare blurred backdrop. Empty when a render has none.
+
+    The picture, captions and overlays keep the full delivery quality. Grain and
+    punch-ins reach into the backdrop, so those renders are left alone.
+    """
+    if BACKGROUND_BLUR_FILTER not in graph or "noise=" in graph or "zoompan=" in graph:
+        return ""
+    columns, rows = math.ceil(width / 16), math.ceil(height / 16)
+    partial_height = re.search(r"\[foreground\]scale=-2:(\d+)", graph)
+    fit = min(width / source_dimensions[0], height / source_dimensions[1])
+    picture_width, picture_height = (width, int(partial_height[1])) if partial_height else (source_dimensions[0] * fit, source_dimensions[1] * fit)
+    # Whole blocks, one pixel generous so rounding in the scaler never exposes the picture's edge.
+    picture = (
+        max(0, math.floor(((width - picture_width) / 2 - 1) / 16)), max(0, math.floor(((height - picture_height) / 2 - 1) / 16)),
+        min(columns, math.ceil(((width + picture_width) / 2 + 1) / 16)), min(rows, math.ceil(((height + picture_height) / 2 + 1) / 16)),
+    )
+    drawn = _drawn_blocks(script, columns, rows, duration, settings)
+    if drawn is None:
+        return ""
+
+    def mark(blocks: bytearray, x: float, y: float, box_width: float, box_height: float) -> None:
+        for row in range(max(0, int(y // 16) - 1), min(rows, math.ceil((y + box_height) / 16) + 1)):
+            for column in range(max(0, int(x // 16) - 1), min(columns, math.ceil((x + box_width) / 16) + 1)):
+                blocks[row * columns + column] = 1
+
+    for box in boxes:
+        mark(drawn, *box)
+    filters = _backdrop_regions(drawn, picture, columns, rows)
+    animations = list(subscribe_animations)
+    if animations:
+        # The button is on screen for four seconds, so only those frames keep its area at full quality.
+        for _, _, _, box_width, box_height in animations:
+            mark(drawn, (width - box_width) / 2, height * 0.08, box_width, box_height)
+        times = "+".join(f"between(t,{start - 0.05:.3f},{start + length + 0.05:.3f})" for _, start, length, _, _ in animations)
+        filters += [f"sidedata=mode=delete:type=REGIONS_OF_INTEREST:enable='{times}'", *_backdrop_regions(drawn, picture, columns, rows)]
+    return ",".join(filters)
 
 
 def _corner_activity(frame: bytes, width: int, height: int, *, left: bool) -> float:
@@ -3388,7 +3523,9 @@ def _composite_subscribe_animations(
         output = f"subscribe{number}"
         speed = cycle_duration / ANIMATION_DURATION_SECONDS
         filters.append(f"[{input_index}:v]format=rgba,setpts=(PTS-STARTPTS)*{speed:.6f}+{start:.3f}/TB,scale={overlay_width}:{overlay_height}:flags=lanczos[subscribe_layer{number}]")
-        filters.append(f"[{current}][subscribe_layer{number}]overlay=x=(W-w)/2:y=H*0.08:format=auto:eof_action=pass:enable='between(t,{start:.3f},{start + cycle_duration:.3f})'[{output}]")
+        # yuv420 leaves the picture around the layer untouched; `auto` sent every
+        # frame through RGB and back because the layer is RGBA.
+        filters.append(f"[{current}][subscribe_layer{number}]overlay=x=(W-w)/2:y=H*0.08:format=yuv420:eof_action=pass:enable='between(t,{start:.3f},{start + cycle_duration:.3f})'[{output}]")
         current = output
     return current
 
@@ -3500,7 +3637,7 @@ def _smart_speech_emoji_filters(plan: list[tuple[Path, float, float, int, int, i
         label = f"emoji{index}"
         output = f"emojiout{index}"
         filters.append(f"[emoji_src{index}]format=rgba,scale={size}:{size}:flags=lanczos[{label}]")
-        filters.append(f"[{current}][{label}]overlay={x}:{y}:format=auto:eof_action=pass:enable='gte(t,{start:.6f})*lt(t,{end:.6f})'[{output}]")
+        filters.append(f"[{current}][{label}]overlay={x}:{y}:format=yuv420:eof_action=pass:enable='gte(t,{start:.6f})*lt(t,{end:.6f})'[{output}]")
         current = output
     return ";".join(filters)
 
@@ -3642,6 +3779,13 @@ def render_clip(source: Path, output: Path, *, start: float, end: float, aspect:
         emoji_filters = _smart_speech_emoji_filters(emoji_plan, 1 + len(overlays) + len(subscribe_animations), emoji_inputs)
         filters = f"{filters};{emoji_filters}"
         mapped = f"emojiout{len(emoji_plan) - 1}"
+    effort = _backdrop_effort_filter(
+        filters, source_dimensions, width, height, duration, ass, settings, subscribe_animations=subscribe_animations,
+        boxes=[*((x, y, size, size) for _, _, _, x, y, size in emoji_plan), *([(width * .07, height * .21, width * .86, height * .58)] if overlays else [])],
+    )
+    if effort:
+        filters += f";[{mapped}]{effort}[delivery]"
+        mapped = "delivery"
     audio_output = None
     mixed_audio = False
     if music_track_input is not None or music_voice_input is not None:
@@ -3660,7 +3804,7 @@ def render_clip(source: Path, output: Path, *, start: float, end: float, aspect:
         command.append("-an")
     if embed_subtitles:
         command.extend(["-map", f"{subtitle_index}:0", "-c:s", "mov_text", "-metadata:s:s:0", f"language={subtitle_language}"])
-    command.extend(["-c:v", DELIVERY_VIDEO_CODEC, "-preset", DELIVERY_PRESET, "-crf", DELIVERY_CRF, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", f"{duration:.3f}", str(temp)])
+    command.extend(["-c:v", DELIVERY_VIDEO_CODEC, *_encoder_effort(DELIVERY_PRESET), "-crf", DELIVERY_CRF, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", f"{duration:.3f}", str(temp)])
     run(command, cwd=output.parent, timeout=7200)
     metadata = probe(temp, settings)
     if metadata["width"] != width or metadata["height"] != height or ((music_track is not None or music_voice_track is not None or (has_audio and not muted)) and not metadata["audio"]):
@@ -4137,14 +4281,13 @@ def render_fast_clip(
         )
     else:
         audio_filters = []
+    effort = _backdrop_effort_filter(vf, (src_width, src_height), width, height, duration, ass, settings, subscribe_animations=subscribe_animations)
     if subscribe_animations or has_music_audio_graph:
         graph = [f"[0:v]{vf}[base]"]
         current = "base"
         current = _composite_subscribe_animations(graph, current, subscribe_animations)
-        if ass:
-            graph.append(f"[{current}]subtitles={ass.name}[outv]")
-        else:
-            graph.append(f"[{current}]null[outv]")
+        final = ",".join(part for part in (f"subtitles={ass.name}" if ass else "", effort) if part)
+        graph.append(f"[{current}]{final or 'null'}[outv]")
         graph.extend(audio_filters)
         command.extend(["-filter_complex", ";".join(graph), "-map", "[outv]"])
         if graph_audio_output:
@@ -4152,12 +4295,13 @@ def render_fast_clip(
     else:
         if ass:
             vf = f"{vf},subtitles={ass.name}"
+        if effort:
+            vf = f"{vf},{effort}"
         command.extend(["-vf", vf, "-map", "0:v"])
     command.extend([
         "-c:v",
         DELIVERY_VIDEO_CODEC,
-        "-preset",
-        delivery_preset(content_format),
+        *_encoder_effort(delivery_preset(content_format)),
         "-crf",
         DELIVERY_CRF,
         "-pix_fmt",

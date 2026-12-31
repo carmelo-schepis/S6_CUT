@@ -4,7 +4,7 @@ import { Archive, FileImage, Folder, FolderPlus, ImagePlus, Library, MoreHorizon
 import { applyLibraryTitles, archiveFolder, createFolder, deleteAssets, getHealth, listAssets, listFolders, moveAssets, moveFolder, readableError, removeFolder, renewAssetThumbnail, suggestLibraryTitles, updateAsset, updateFolder, uploadAsset } from "../api";
 import { bindRevalidationOnFocus, createBoundedRevalidation, emitLibraryChanged, onLibraryChanged } from "../library-sync";
 import type { AssetOrigin, Health, LibraryAsset, LibraryFolder, TitleApplyItem, TitleSuggestionResponse } from "../types";
-import { Button, EmptyState, Field, FieldGroup, PageHeader, StatusBadge, formatAge } from "./common";
+import { Button, EmptyState, Field, FieldGroup, Message, PageHeader, StatusBadge, formatAge, formatDuration } from "./common";
 import { LazyVideoThumbnail } from "./lazy-video-thumbnail";
 import { SeoTitleReviewDialog } from "./seo-title-review";
 import { VideoPreviewDialog } from "./video-preview-dialog";
@@ -61,6 +61,7 @@ export function LibraryView({ selectedAssetId }: { selectedAssetId?: string | nu
   const loadLatest = useRef<((retry?: boolean) => Promise<void>) | null>(null);
   const refreshAfterFlight = useRef(false);
   const mutationRevision = useRef(0);
+  const renewedPreview = useRef<string | null>(null);
   const initialLoadComplete = useRef(false);
   const appliedDeepLink = useRef<string | null>(null);
 
@@ -187,6 +188,15 @@ export function LibraryView({ selectedAssetId }: { selectedAssetId?: string | nu
       emitLibraryChanged();
     } catch (cause) { setError(readableError(cause)); }
   };
+  // A signed link lasts minutes, and the list keeps the first one it saw so that a
+  // refresh never interrupts playback. When the open clip's link has run out, get a
+  // new one: once per opening, so a file that is really gone is not asked for again.
+  const renewPreviewLink = async (asset: LibraryAsset) => {
+    if (renewedPreview.current === asset.id) return;
+    renewedPreview.current = asset.id;
+    const fresh = (await listAssets({ includeArchived: true }).catch(() => [])).find((item) => item.id === asset.id);
+    if (fresh?.previewUrl) setAssets((current) => current.map((item) => item.id === fresh.id ? { ...item, previewUrl: fresh.previewUrl } : item));
+  };
   const removeSelectedAsset = (asset: LibraryAsset, opener: HTMLElement) => {
     if (asset.protected) return;
     setDeleteTargetIds([asset.id]); setDeleteOpener(opener); setDeleteFeedback(null); setDeleteDialogOpen(true);
@@ -276,6 +286,7 @@ export function LibraryView({ selectedAssetId }: { selectedAssetId?: string | nu
     setPreviewActionError(null);
     setPreviewOpener(opener);
     setPreviewAsset(asset);
+    renewedPreview.current = null;
   };
   const closePreview = () => setPreviewAsset(null);
   const clearFilters = () => { setFolderId(null); setPolicy(null); setOrigin("all"); setMediaType("all"); setQuery(""); };
@@ -331,7 +342,7 @@ export function LibraryView({ selectedAssetId }: { selectedAssetId?: string | nu
 
   return <div className="page library-page">
     <PageHeader title="Library" actions={<Button variant="primary" onClick={() => setShowImport(!showImport)}><ImagePlus size={15} /> Import asset</Button>} />
-    {error && <div className="library-error" role="alert"><div><strong>{error}</strong><span>{health ? `Engine: ${health.status}` : "Engine status unavailable"}</span></div><Button onClick={() => void load(false)}><RefreshCw size={14} /> Retry</Button></div>}
+    {error && <Message className="library-error" title={error} actions={<Button onClick={() => void load(false)}><RefreshCw size={14} /> Retry</Button>}>{health ? `Engine: ${health.status}` : "Engine status unavailable"}</Message>}
     {showImport && <ImportPanel folders={folders} defaultFolderId={folderId || undefined} onDone={() => { setShowImport(false); emitLibraryChanged(); void load(false); }} />}
 
     <div className="library-layout">
@@ -345,7 +356,7 @@ export function LibraryView({ selectedAssetId }: { selectedAssetId?: string | nu
       <section className="library-centre panel"><div className="library-toolbar"><div className="search-box"><Search size={15} /><input aria-label="Search media" placeholder="Search titles, tags, people, brands…" value={query} onChange={(event) => setQuery(event.target.value)} /></div><select aria-label="Media type" value={mediaType} onChange={(event) => setMediaType(event.target.value)}><option value="all">All media</option><option value="image">Images</option><option value="video">Video</option><option value="audio">Audio</option></select><select aria-label="Asset origin" value={origin} onChange={(event) => setOrigin(event.target.value as AssetOrigin | "all")}><option value="all">All origins</option><option value="project-source">Sources</option><option value="generated-clip">Generated clips</option><option value="script-output">Legacy outputs</option><option value="manual-import">Manual imports</option></select><Button className="seo-titles-button" data-testid="suggest-seo-titles" disabled={suggestingTitles} aria-busy={suggestingTitles || undefined} onClick={() => void suggestTitles()}><Sparkles size={14} aria-hidden="true" /> {suggestingTitles ? "Writing titles…" : selectedIds.length ? `Suggest SEO titles (${selectedIds.length})` : "Suggest SEO titles"}</Button></div>
         {selectedIds.length > 0 && <div className="bulk-bar"><strong>{selectedIds.length} selected</strong><select aria-label="Move selected assets" defaultValue="" onChange={(event) => { if (event.target.value) void moveSelected(event.target.value); }}><option value="" disabled>Move to…</option>{folders.filter((folder) => !folder.archived).map((folder) => <option value={folder.id} key={folder.id}>{folder.name}</option>)}</select><Button variant="danger" data-delete-selected="true" disabled={deleting} onClick={(event) => { setDeleteTargetIds([...selectedIds]); setDeleteOpener(event.currentTarget); setDeleteFeedback(null); setDeleteDialogOpen(true); }}><Trash2 size={15} aria-hidden="true" /> Delete</Button></div>}
         {deleteFeedback && <div className="library-feedback" role="status">{deleteFeedback}</div>}
-        {titleError && <p className="form-error library-title-error" role="alert">{titleError}</p>}
+        {titleError && <Message className="library-title-error">{titleError}</Message>}
         {titleFeedback && <div className="library-feedback" role="status" data-testid="seo-title-feedback">{titleFeedback.message}{titleFeedback.reasons.length > 0 && <ul className="seo-title-conflicts">{titleFeedback.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}</div>}
         {announcement && <span className="sr-only" role="status">{announcement}</span>}
         {visibleAssets.length ? <><div className="asset-grid">{pagedAssets.map((asset) => <LibraryAssetCard key={asset.id} asset={asset} isSelected={selectedIds.includes(asset.id)} isInspected={inspectedAssetId === asset.id} onPreview={openPreview} onInspect={openPreview} onToggleSelected={(assetId, checked) => setSelectedIds((current) => checked ? [...current, assetId] : current.filter((id) => id !== assetId))} onRightMouseDown={(event) => {
@@ -363,11 +374,11 @@ export function LibraryView({ selectedAssetId }: { selectedAssetId?: string | nu
     </div>
 
     {titleSuggestions && <SeoTitleReviewDialog result={titleSuggestions} applying={applyingTitles} error={titleApplyError} onCancel={closeTitleReview} onApply={(items) => void applyTitles(items)} />}
-    {previewAsset && previewCurrent && <VideoPreviewDialog asset={previewCurrent} opener={previewOpener} onClose={closePreview}>
+    {previewAsset && previewCurrent && <VideoPreviewDialog asset={previewCurrent} opener={previewOpener} onMediaError={() => void renewPreviewLink(previewCurrent)} onClose={closePreview}>
       <aside className="asset-inspector panel" aria-label="Rule Inspector"><div className="library-inspector-header"><div className="panel-title"><strong>Rule Inspector</strong>{inspector && <span>{formatAge(inspector.createdAt)}</span>}</div><div className="library-preview-actions" aria-label="Video actions">
         {previewCurrent.mediaType.startsWith("video/") && <Button variant="ghost" aria-disabled={previewActionPending || undefined} aria-busy={previewActionPending || undefined} aria-label={previewCurrent.starred ? "Undo star" : "Star"} onClick={() => void starAsset(previewCurrent)}><Star size={15} aria-hidden="true" fill={previewCurrent.starred ? "currentColor" : "none"} />{previewActionPending ? "Saving…" : previewCurrent.starred ? "Undo star" : "Star"}</Button>}
         <Button variant="danger" disabled={previewCurrent.protected} aria-label={previewCurrent.protected ? "Remove Library record (protected media cannot be removed)" : "Remove Library record"} title={previewCurrent.protected ? "Protected media cannot be removed" : undefined} onClick={(event) => removeSelectedAsset(previewCurrent, event.currentTarget)}><Trash2 size={15} aria-hidden="true" />Remove</Button>
-      </div></div>{previewActionError && <p className="library-preview-action-error" role="alert">{previewActionError}</p>}{inspector ? <div className="asset-fields">
+      </div></div>{previewActionError && <Message className="library-preview-action-error">{previewActionError}</Message>}{inspector ? <div className="asset-fields">
         <FieldGroup title="Identity" headingLevel={2}>
           <Field label="Title"><input value={inspector.title} onChange={(event) => updateDraft("title", event.target.value)} onBlur={(event) => { if (!assetMenuOpen.current && !focusIsInAssetMenu(event.relatedTarget)) void saveSelectedField("title"); }} /></Field>
           <Field label="Filename"><input readOnly value={inspector.filename} /></Field>
@@ -476,10 +487,11 @@ function AssetContextMenu({ asset, x, y, pending, onStar, onDelete, onClose }: {
 
 function AssetPreview({ asset }: { asset: LibraryAsset }) {
   const [unavailable, setUnavailable] = useState(false);
+  const length = asset.durationSeconds ? <span className="asset-duration">{formatDuration(asset.durationSeconds)}</span> : null;
   if (asset.mediaType.startsWith("video/") && asset.thumbnailUrl && !unavailable) {
-    return <LazyVideoThumbnail key={asset.blobId} className="asset-preview" thumbnailSrc={asset.thumbnailUrl} label={`${asset.title} thumbnail`} onRenew={() => renewAssetThumbnail(asset.id)} onError={() => setUnavailable(true)} />;
+    return <LazyVideoThumbnail key={asset.blobId} className="asset-preview" thumbnailSrc={asset.thumbnailUrl} label={`${asset.title} thumbnail`} pictureRatio={asset.width && asset.height ? asset.width / asset.height : null} onRenew={() => renewAssetThumbnail(asset.id)} onError={() => setUnavailable(true)}>{length}</LazyVideoThumbnail>;
   }
-  return <div className="asset-preview" role={unavailable ? "status" : undefined}><FileImage size={29} /><span>{unavailable || asset.mediaType.startsWith("video/") ? "Thumbnail unavailable" : asset.mediaType.split("/")[1]?.toUpperCase() || "MEDIA"}</span>{asset.protected && <ShieldCheck size={14} />}</div>;
+  return <div className="asset-preview" role={unavailable ? "status" : undefined}><FileImage size={29} /><span>{unavailable || asset.mediaType.startsWith("video/") ? "Thumbnail unavailable" : asset.mediaType.split("/")[1]?.toUpperCase() || "MEDIA"}</span>{length}{asset.protected && <ShieldCheck size={14} />}</div>;
 }
 
 function FolderTree({ folders, assets, selectedId, onSelect, onAdd, onRename, onMove, onArchive, onRemove }: { folders: LibraryFolder[]; assets: LibraryAsset[]; selectedId: string | null; onSelect: (id: string) => void; onAdd: (parentId: string) => void; onRename: (folder: LibraryFolder) => void; onMove: (folder: LibraryFolder) => void; onArchive: (folder: LibraryFolder) => void; onRemove: (folder: LibraryFolder) => void }) {

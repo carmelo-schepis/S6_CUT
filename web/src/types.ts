@@ -297,6 +297,7 @@ export const jobSchema = z.object({
   transcriptionActivity: z.string().nullable().optional(),
   error: z.string().nullable().optional(),
   canRetryImport: z.boolean().optional(),
+  sourceDurationSeconds: z.number().positive().nullable().optional(),
   clips: z.array(clipSchema).default([]),
   beats: z.array(beatSchema).default([]),
   steps: z.array(processingStepSchema).default([]),
