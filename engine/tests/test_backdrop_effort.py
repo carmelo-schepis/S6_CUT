@@ -67,6 +67,13 @@ def test_captions_keep_full_quality(tmp_path: Path) -> None:
     assert not list(tmp_path.glob("*.mask.ass"))
 
 
+@pytest.mark.parametrize("start", [21, 24, 91, 137])
+def test_a_caption_too_brief_for_most_frames_keeps_full_quality(tmp_path: Path, start: int) -> None:
+    brief = rf"Dialogue: 5,0:00:0{start // 100}.{start % 100:02},0:00:0{(start + 5) // 100}.{(start + 5) % 100:02},Default,,0,0,0,,{{\an5\pos(540,1500)}}Gravity"
+    found = regions(effort(tmp_path, brief))
+    assert found and not any(touches(region, 520, 1490, 560, 1510) for region in found)
+
+
 def test_emoji_and_library_media_keep_full_quality(tmp_path: Path) -> None:
     found = regions(effort(tmp_path, boxes=[(500, 1400, 96, 96)]))
     assert found and not any(touches(region, 500, 1400, 596, 1496) for region in found)

@@ -3347,12 +3347,13 @@ def _drawn_blocks(script: Path | None, columns: int, rows: int, duration: float,
     lines = [line for line in script.read_text(encoding="utf-8").splitlines() if ",Scrim,," not in line]
     if not any(line.startswith("Dialogue:") for line in lines):
         return bytearray(columns * rows)
-    frames = max(1, math.ceil(duration * 10))
+    # The briefest caption lasts 50 ms, so a look every 40 ms never misses one.
+    frames = max(1, math.ceil(duration * 25))
     text_only = script.with_suffix(".mask.ass")
     try:
         text_only.write_text("\n".join(lines) + "\n", encoding="utf-8")
         result = subprocess.run(
-            [settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=0x808080:s={columns * 4}x{rows * 4}:r=10:d={frames / 10}",
+            [settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=0x808080:s={columns * 4}x{rows * 4}:r=25:d={frames / 25}",
              "-vf", f"subtitles={text_only.name},extractplanes=y,lut=c0='abs(val-126)',lagfun=decay=1,trim=start_frame={frames - 1},scale={columns}:{rows}:flags=area,dilation",
              "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"],
             cwd=script.parent, capture_output=True, timeout=300, check=False,

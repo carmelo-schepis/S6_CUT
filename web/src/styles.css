@@ -340,7 +340,7 @@
 .status-complete > svg, .status-ready > svg, .status-local > svg,
 .connection-result.ready svg, .capability-icon.ready,
 .selected-label svg, .saved-badge svg, .edit-state > svg { color: var(--success); }
-.status-failed > svg, .status-offline > svg, 
+.status-failed > svg, .status-offline > svg,
 .connection-result.failed svg, .form-error > svg,
 :is(.message-error, .viewer-error) > svg { color: var(--error); }
 .status-partial > svg, .status-fallback > svg, .status-paused > svg,
