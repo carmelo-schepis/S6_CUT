@@ -364,6 +364,10 @@ class Job(ApiModel):
     # read back. The Workspace renders Retry import from this rather than
     # guessing, so the offer and the engine's answer cannot disagree.
     can_retry_import: bool = False
+    # Length of the source recording, computed for the public view the same way.
+    # Left out while unset, so a saved job never carries it: an older engine
+    # forbids unknown fields and could not start on a database that had it.
+    source_duration_seconds: float | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     clips: list[Clip] = Field(default_factory=list)
     beats: list[Beat] = Field(default_factory=list)
     steps: list[ProcessingStep] = Field(default_factory=list)

@@ -146,7 +146,7 @@ export function MobileApp() {
     <div className="m-wallpaper" aria-hidden="true" />
 
     <aside className="m-rail" aria-label="Primary navigation">
-      <span className="m-brand"><img src="/app-icon.png" alt="" /><span><span className="brand-accent">S6</span>_cut</span></span>
+      <span className="m-brand"><img src="/icons/icon-192.png" alt="" /><span><span className="brand-accent">S6</span>_cut</span></span>
       <nav className="m-nav">
         {tabs.map((item) => {
           const Icon = item.icon;

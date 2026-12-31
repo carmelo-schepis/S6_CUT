@@ -137,6 +137,11 @@ export type GroupedWarning = {
   count: number;
 };
 
+/** Engine notes that only say how a run went. Everything else is something to check. */
+const routineNotes = /^(Reused a validated local transcript|Planned \d+ windows within|Fast mode skips caption transcription)/;
+
+export const isRoutineNote = (message: string): boolean => routineNotes.test(message);
+
 const clipPrefix = /^clips?\s+(\d+)\s*[:–—-]\s*/i;
 
 /** Format an ascending list of clip numbers as "1–5" or "1, 3, 7". */

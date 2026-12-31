@@ -37,7 +37,7 @@ export function MobileHome({ overview, groups, onOpenTab, onPreview, onReady }: 
 
   return <div className="m-page m-home">
     <section className="m-hero" aria-labelledby="m-home-title">
-      <img className="m-hero-mark" src="/app-icon.png" alt="" />
+      <img className="m-hero-mark" src="/icons/icon-192.png" alt="" />
       <h1 id="m-home-title">{title}</h1>
       <p className="m-muted">{detail}</p>
       {chips.length > 0 && <div className="m-chips">

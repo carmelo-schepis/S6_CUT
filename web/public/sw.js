@@ -1,4 +1,4 @@
-const CACHE = "s6-cut-shell-v14";
+const CACHE = "s6-cut-shell-v15";
 const CACHE_PREFIX = "s6-cut-shell-";
 const SHELL = [
   "/",
@@ -6,12 +6,8 @@ const SHELL = [
   "/startup.css?v=9",
   "/manifest.webmanifest",
   "/favicon.png",
-  "/app-icon.png",
-  "/brand-logo.png",
   "/legal-logo.png",
   "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png",
 ];
 
@@ -26,7 +22,8 @@ async function precacheShell() {
   const html = await response.text();
   const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1]);
   await Promise.all(assets.map(async (asset) => {
-    const assetResponse = await fetch(asset, { cache: "no-store" });
+    // The page has just downloaded these, so reuse the browser's copy.
+    const assetResponse = await fetch(asset);
     if (assetResponse.ok) await cache.put(asset, assetResponse);
   }));
 }
@@ -59,6 +56,15 @@ function isShellAsset(url, request) {
   return url.pathname.startsWith("/assets/") && ["script", "style"].includes(request.destination);
 }
 
+async function fetchAndKeep(event, options) {
+  const response = await fetch(event.request, options);
+  if (response.ok && response.type === "basic") {
+    const copy = response.clone();
+    event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)));
+  }
+  return response;
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -78,13 +84,14 @@ self.addEventListener("fetch", (event) => {
 
   if (!isShellAsset(url, request)) return;
 
-  event.respondWith(
-    fetch(request, { cache: "no-store" }).then((response) => {
-      if (response.ok && response.type === "basic") {
-        const copy = response.clone();
-        event.waitUntil(caches.open(CACHE).then((cache) => cache.put(request, copy)));
-      }
-      return response;
-    }).catch(() => caches.match(request)),
-  );
+  // Names under /assets/ contain a hash of the content, so a kept copy is never
+  // stale. Reading it first also lets the browser reuse its compiled script.
+  if (url.pathname.startsWith("/assets/")) {
+    event.respondWith(caches.match(request).then((kept) => kept || fetchAndKeep(event)));
+    return;
+  }
+
+  // The other names stay the same between versions: ask the server each time,
+  // and download again only what has changed.
+  event.respondWith(fetchAndKeep(event, { cache: "no-cache" }).catch(() => caches.match(request)));
 });

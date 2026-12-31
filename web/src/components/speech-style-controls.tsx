@@ -60,7 +60,7 @@ export function VideoFilterPicker({ value, onChange, existingNote, label = "Vide
   value: VideoFilter; onChange: (value: VideoFilter) => void; existingNote: string; label?: string;
 }) {
   return <div className="video-filter-picker">
-    <div role="group" aria-label={label} className="video-filter-options">
+    <div role="group" aria-label={label} className="video-filter-options choices">
       {VIDEO_FILTERS.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={value === item.id} className={value === item.id ? "active" : ""} onClick={() => onChange(item.id)}>
         <span className="style-footage filter-swatch" data-filter={item.id} aria-hidden="true"><i /><b /></span>
         <strong>{item.label}</strong><small>{item.id === "existing" ? existingNote : item.note}</small>
@@ -105,7 +105,7 @@ export function SpeechSubtitleStyleControls({ value, onChange, editorialStyle, v
   const shownIndex = playing ? step : selected.stillIndex;
   const font = selected.id === "editorial_default" ? EDITORIAL_FONT[editorialStyle] : selected.font;
   return <div className="speech-style">
-    <div role="group" aria-label="Subtitle style" className="speech-style-options">
+    <div role="group" aria-label="Subtitle style" className="speech-style-options choices">
       {CAPTION_PRESETS.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={value === item.id} className={value === item.id ? "active" : ""} onClick={() => onChange(item.id)}>
         <span className="speech-style-chip" aria-hidden="true"><CaptionSample preset={item} active={item.stillIndex} editorialStyle={editorialStyle} className="caption-card" /></span>
         <strong>{item.label}</strong><small>{item.note}</small>
@@ -136,7 +136,7 @@ export function SpeechSubtitleStyleControls({ value, onChange, editorialStyle, v
 
 export function HeadingStyleControls({ value, onChange }: { value: HeadingStyle; onChange: (value: HeadingStyle) => void }) {
   return <div className="heading-style-picker">
-    <div role="group" aria-label="Heading appearance" className="heading-style-options">
+    <div role="group" aria-label="Heading appearance" className="heading-style-options choices">
       {HEADING_STYLES.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={value === item.id} className={value === item.id ? "active" : ""} onClick={() => onChange(item.id)}>
         <span className="heading-style-chip" aria-hidden="true"><HeadingSampleBar text="Your heading" style={item.id} /></span>
         <strong>{item.label}</strong><small>{item.note}</small>
@@ -149,7 +149,7 @@ export function HeadingStyleControls({ value, onChange }: { value: HeadingStyle;
 export function EmojiModeControls({ value, onChange, disabledReason }: { value: EmojiMode; onChange: (value: EmojiMode) => void; disabledReason: string | null }) {
   return <div className="emoji-mode-picker">
     {disabledReason ? <p className="form-hint" role="status">{disabledReason}</p> : <>
-      <div role="group" aria-label="Emoji reactions" className="heading-style-options">
+      <div role="group" aria-label="Emoji reactions" className="heading-style-options choices">
         {EMOJI_MODES.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={value === item.id} className={value === item.id ? "active" : ""} onClick={() => onChange(item.id)}><strong>{item.label}</strong><small>{item.note}</small></button>)}
       </div>
       <small className="form-hint">Off only stops generated reaction artwork; emoji typed in the speech stay in the captions. Sparse adds reactions only where a cue is found.</small>

@@ -75,7 +75,7 @@ describe("Projects create flow", () => {
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     const groups = () => [...document.querySelectorAll<HTMLElement>(".style-step > section.field-group")].map((group) => group.getAttribute("aria-label"));
     expect(groups()).toEqual(["Editorial style", "Format", "Processing mode", "Batch size", "Execution"]);
-    fireEvent.click(screen.getByRole("button", { name: /^Music(?: \/ sung vocals)?$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/i }));
     expect(groups()).toEqual(["Editorial style", "Format", "Batch size", "Execution"]);
   });
 
@@ -224,7 +224,7 @@ describe("Projects create flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /High-volume/ }));
     const count = screen.getByLabelText("Clips requested");
     fireEvent.change(count, { target: { value: "500" } });
-    fireEvent.click(screen.getByRole("button", { name: mode === "Standard · up to 30" ? /Standard · up to 30/ : "Music / sung vocals" }));
+    fireEvent.click(screen.getByRole("button", { name: mode === "Standard · up to 30" ? /Standard · up to 30/ : /Music \/ sung vocals/ }));
     expect(screen.getByText("30")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Create 30 short clips/i })).toBeInTheDocument();
   });
@@ -258,7 +258,7 @@ describe("Projects create flow", () => {
     mockCreateClipJob.mockResolvedValue({ project: { ...project, sourceProfile: "music" }, job: { ...undefinedJob, sourceProfile: "music", processingMode: "smart" } });
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
-    fireEvent.click(screen.getByRole("button", { name: "Music / sung vocals" }));
+    fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/ }));
     expect(screen.getByText(/Music \/ sung vocals always uses Smart transcription locally\. VAD disabled; word timestamps retained\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Auto" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /Burn in subtitles/i })).not.toBeInTheDocument();
@@ -308,7 +308,7 @@ describe("Projects create flow", () => {
     const labels = () => [...document.querySelectorAll<HTMLElement>(".style-grid .style-card strong")].map((node) => node.textContent);
     expect(labels()).toEqual(["Funny", "Serious", "Educational", "Hype"]);
     expect(pressed()).toEqual(["Educational"]);
-    fireEvent.click(screen.getByRole("button", { name: "Music / sung vocals" }));
+    fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/ }));
     expect(labels()).toEqual(["Chorus", "Energy", "Storytelling", "Clear lyrics"]);
     expect(pressed()).toEqual(["Chorus"]);
     fireEvent.click(screen.getByRole("button", { name: /Storytelling/ }));
@@ -316,7 +316,7 @@ describe("Projects create flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /Clip mode/ }));
     expect(labels()).toEqual(["Funny", "Serious", "Educational", "Hype"]);
     expect(pressed()).toEqual(["Educational"]);
-    fireEvent.click(screen.getByRole("button", { name: "Music / sung vocals" }));
+    fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/ }));
     expect(pressed()).toEqual(["Storytelling"]);
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
     fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
@@ -329,7 +329,7 @@ describe("Projects create flow", () => {
     render(<ProjectsView health={health} providersLoaded hasSelectedProvider onCreated={vi.fn()} />);
     openOptions();
     fireEvent.click(screen.getByRole("button", { name: "Fast" }));
-    fireEvent.click(screen.getByRole("button", { name: "Music / sung vocals" }));
+    fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/ }));
     expect(screen.getByRole("checkbox", { name: /YouTube metadata/ })).toBeEnabled();
   });
 
@@ -365,7 +365,7 @@ describe("Projects create flow", () => {
     mockCreateClipJob.mockResolvedValue({ project: { ...project, sourceProfile: "music" }, job: { ...undefinedJob, sourceProfile: "music" } });
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
-    fireEvent.click(screen.getByRole("button", { name: "Music / sung vocals" }));
+    fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/ }));
     const hookText = screen.getByRole("checkbox", { name: /Hook text/i });
     expect(hookText).toBeEnabled();
     expect(hookText).not.toBeChecked();
@@ -386,7 +386,7 @@ describe("Projects create flow", () => {
     mockCreateClipJob.mockResolvedValue({ project: { ...project, sourceProfile: "music" }, job: { ...undefinedJob, sourceProfile: "music" } });
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
-    fireEvent.click(screen.getByRole("button", { name: "Music / sung vocals" }));
+    fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Hook text/i }));
     fireEvent.change(screen.getByRole("textbox", { name: "Top text" }), { target: { value: "Draft should not be sent" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /Hook text/i }));

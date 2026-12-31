@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Film, Link2, UploadCloud } from "lucide-react";
 import { Button } from "./common";
 
@@ -31,6 +31,20 @@ export function VideoSourcePicker({ mode, onModeChange, file, onFile, url, onUrl
   const instructionsId = useId();
   const tabsId = useId();
   const [dragActive, setDragActive] = useState(false);
+  const [fileNearby, setFileNearby] = useState(false);
+  // The zone's edge is drawn only while a file is over the window. Browsers
+  // repeat dragover for as long as it is, and send nothing reliable when it goes.
+  useEffect(() => {
+    let gone = 0;
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      setFileNearby(true);
+      window.clearTimeout(gone);
+      gone = window.setTimeout(() => setFileNearby(false), 400);
+    };
+    window.addEventListener("dragover", over);
+    return () => { window.removeEventListener("dragover", over); window.clearTimeout(gone); };
+  }, []);
   const select = (candidate: File | undefined) => {
     if (!candidate) return;
     if (!isSupportedVideoFile(candidate)) {
@@ -62,7 +76,7 @@ export function VideoSourcePicker({ mode, onModeChange, file, onFile, url, onUrl
       <button type="button" id={`${tabsId}-source-url-tab`} role="tab" aria-controls={`${tabsId}-source-url-panel`} aria-selected={mode === "url"} tabIndex={mode === "url" ? 0 : -1} className={mode === "url" ? "active" : ""} onKeyDown={handleTabKeyDown} onClick={() => changeMode("url")}><Link2 size={14} /> YouTube</button>
       {children && <button type="button" id={`${tabsId}-source-library-tab`} role="tab" aria-controls={`${tabsId}-source-library-panel`} aria-selected={mode === "library"} tabIndex={mode === "library" ? 0 : -1} className={mode === "library" ? "active" : ""} onKeyDown={handleTabKeyDown} onClick={() => changeMode("library")}><Film size={14} /> Library</button>}
     </div>
-    {mode === "file" && <div id={`${tabsId}-source-file-panel`} role="tabpanel" aria-labelledby={`${tabsId}-source-file-tab`}><div className={`drop-zone ${file ? "has-file" : ""} ${dragActive ? "drag-active" : ""}`} role="group" aria-label="Local video source" aria-describedby={instructionsId} onDragEnter={(event) => { event.preventDefault(); dragDepth.current += 1; setDragActive(true); }} onDragOver={(event) => { event.preventDefault(); setDragActive(true); }} onDragLeave={(event) => { event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (dragDepth.current === 0) setDragActive(false); }} onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragActive(false); if (event.dataTransfer.files.length > 1) { onFile(null, "Choose one video file at a time."); return; } select(event.dataTransfer.files[0]); }}>
+    {mode === "file" && <div id={`${tabsId}-source-file-panel`} role="tabpanel" aria-labelledby={`${tabsId}-source-file-tab`}><div className={`drop-zone ${file ? "has-file" : ""} ${fileNearby ? "file-nearby" : ""} ${dragActive ? "drag-active" : ""}`} role="group" aria-label="Local video source" aria-describedby={instructionsId} onDragEnter={(event) => { event.preventDefault(); dragDepth.current += 1; setDragActive(true); }} onDragOver={(event) => { event.preventDefault(); setDragActive(true); }} onDragLeave={(event) => { event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (dragDepth.current === 0) setDragActive(false); }} onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragActive(false); if (event.dataTransfer.files.length > 1) { onFile(null, "Choose one video file at a time."); return; } select(event.dataTransfer.files[0]); }}>
       <input ref={input} type="file" accept={VIDEO_ACCEPT} aria-label="Choose video file" hidden onChange={(event) => { select(event.target.files?.[0]); event.currentTarget.value = ""; }} />
       <span id={instructionsId} className="sr-only">Use Browse files to choose one video, or drop one video here.</span>
       {file ? <><Film size={25} /><strong title={file.name}>{file.name}</strong><span>{humanFileSize(file.size)} · ready to validate</span><div className="source-actions"><button type="button" onClick={() => input.current?.click()}>Choose another</button><button type="button" onClick={() => onFile(null)}>Remove</button></div></> : <><UploadCloud size={26} /><strong>Drop a video here</strong><span>MP4, MOV, WebM, MKV, M4V or AVI</span><Button type="button" onClick={() => input.current?.click()}>Browse files</Button></>}

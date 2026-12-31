@@ -408,7 +408,7 @@ test.describe("workspace focus pass", () => {
       const complete = measured.rows.find((row) => row.status === "status-complete")!;
       const active = measured.rows.find((row) => row.status === "status-active")!;
       expect(active.boxShadow, `${width}px active row bar`).toBe("none");
-      expect(active.background, `${width}px active row tint`).not.toBe(complete.background);
+      expect(active.background, `${width}px every row is open`).toBe(complete.background);
       const centres = measured.rows.map((row) => row.iconCentreX);
       for (const centre of centres) expect(Math.abs(centre - centres[0]), `${width}px icon column`).toBeLessThanOrEqual(0.5);
       for (const row of measured.rows) {
@@ -458,13 +458,13 @@ test.describe("workspace focus pass", () => {
         const row = page.locator(".checklist-step.status-active");
         const rowBox = await row.boundingBox();
         const iconBox = await row.locator(".checklist-icon").boundingBox();
-        expect(iconBox!.x - rowBox!.x, `${width}px icon inset`).toBeGreaterThanOrEqual(8);
+        expect(Math.abs(iconBox!.x - rowBox!.x), `${width}px the icon starts on the page edge`).toBeLessThanOrEqual(1);
         const elapsed = row.locator(".checklist-elapsed");
         await expect(elapsed).toHaveText(/^Elapsed 42:\d\d$/);
         expect(await elapsed.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${width}px elapsed clipped`).toBe(true);
         const e = await elapsed.boundingBox();
         const status = await row.locator(".checklist-status-text").boundingBox();
-        expect(status!.x - (e!.x + e!.width), `${width}px gap before status`).toBeGreaterThanOrEqual(8);
+        expect(e!.x - (status!.x + status!.width), `${width}px gap after status`).toBeGreaterThanOrEqual(8);
       }
       const fill = page.locator(".checklist-heading > .job-strip .progress-track span");
       const read = () => fill.evaluate((el) => { const s = getComputedStyle(el); return { image: s.backgroundImage, anim: s.animationName }; });

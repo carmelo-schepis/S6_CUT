@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Sparkles } from "lucide-react";
 import type { TitleApplyItem, TitleKind, TitleSuggestion, TitleSuggestionResponse } from "../types";
-import { Button } from "./common";
+import { Button, Message } from "./common";
 
 const kindLabels: Record<TitleKind, string> = { clip: "Clip", source: "Source", project: "Project" };
 /** YouTube truncates titles in most surfaces at about 70 characters. */
@@ -29,13 +29,24 @@ export function SeoTitleReviewDialog({ result, applying, error, onCancel, onAppl
     (dialog?.querySelector<HTMLElement>(FOCUSABLE) ?? dialog)?.focus();
   }, []);
 
+  // The pressed button is disabled while titles are written, which would drop focus
+  // out of the dialog. The dialog holds it, then the error: that brings it into view.
+  useEffect(() => { if (applying) dialogRef.current?.focus(); }, [applying]);
+  useEffect(() => {
+    const message = error && !applying ? dialogRef.current?.querySelector<HTMLElement>(".seo-title-error") : null;
+    message?.focus({ preventScroll: true });
+    // Taller than the list, it starts at its first line.
+    message?.scrollIntoView?.({ block: "nearest" });
+  }, [error, applying]);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape") { event.preventDefault(); if (!applying) onCancel(); return; }
     if (event.key !== "Tab") return;
     const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
     const first = focusable[0]; const last = focusable.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    // With only project titles, nothing is enabled while they are written: Tab stays here.
+    if (!first || !last) { event.preventDefault(); return; }
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   };
 
@@ -55,7 +66,7 @@ export function SeoTitleReviewDialog({ result, applying, error, onCancel, onAppl
     <header className="seo-title-dialog-head"><Sparkles size={18} aria-hidden="true" /><h2 id="seo-title-review-heading">Review SEO titles</h2></header>
     <div className="seo-title-dialog-body">
       {!result.aiAvailable && <p className="seo-title-notice" role="note">Connect an OpenRouter profile in Settings to write AI titles; only rule-based project renames are shown.</p>}
-      {result.warning && <p className="seo-title-notice" role="note">{result.warning}</p>}
+      {result.warning && <Message tone="warning" role="note">{result.warning}</Message>}
       {rows.length ? <ul className="seo-title-rows">{rows.map((row) => {
         const { suggestion } = row;
         const name = suggestion.currentTitle;
@@ -70,9 +81,10 @@ export function SeoTitleReviewDialog({ result, applying, error, onCancel, onAppl
       })}</ul> : <p className="seo-title-empty">Nothing to retitle — every selected item already has a reviewed title.</p>}
       {result.skipped.length > 0 && <section className="seo-title-skipped" data-testid="seo-title-skipped" aria-labelledby="seo-title-skipped-heading"><h3 id="seo-title-skipped-heading">Skipped</h3><ul>{result.skipped.map((item, index) => <li key={`${item.assetId ?? item.projectId ?? "skip"}-${index}`}><strong>{item.title}</strong><span>{item.reason}</span></li>)}</ul></section>}
       {result.requests > 0 && <p className="form-hint seo-title-cost">Cost: ${result.costUsd.toFixed(4)} ({result.costKind}){result.model ? ` · ${result.model}` : ""}</p>}
-      {blankTitle && <p className="form-hint" role="status">Every ticked row needs a title.</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <Message className="seo-title-error" tabIndex={-1}>{error}</Message>}
     </div>
+    {/* Outside the scrolling list, so a long one cannot hide it. */}
+    {blankTitle && <p className="form-hint" role="status">Every ticked row needs a title.</p>}
     <div className="dialog-actions"><Button disabled={applying} onClick={onCancel}>Cancel</Button><Button variant="primary" disabled={applying || !checkedRows.length || blankTitle} aria-busy={applying || undefined} onClick={apply}>{applying ? "Applying…" : `Apply selected (${checkedRows.length})`}</Button></div>
   </section></div>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Film, Plus, Sparkles, Zap } from "lucide-react";
+import { Film, Plus, Sparkles, Zap } from "lucide-react";
 import { createClipJob, createFolder, listFolders, readableError } from "../api";
 import { DEFAULT_SUBSCRIBE_ANIMATION, isOllamaOn, type BatchMode, type ContentFormat, type Health, type LibraryFolder, type ProcessingMode, type Project, type ProviderProfile, type SourceProfile, type Style, type SubscribeAnimationConfig, type MusicTheme, type MusicLyricAnimation, type MusicHookTextFormat, type CaptionPreset, type VideoFilter, type HeadingStyle, type EmojiMode, type MusicAudioMode } from "../types";
 import { Button, Field, FieldGroup, StepBadge, useSingleFlight } from "./common";
@@ -258,7 +258,8 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
   const musicLyricsSummary = `${MUSIC_THEME_LABELS[musicTheme]} · ${musicLyricsLanguage === "auto" ? "Auto-detect" : musicLyricsLanguage.toUpperCase()}`;
   const musicTrackSummary = musicTrackFile ? musicTrackFile.name : musicTrackUrl.trim() ? "YouTube link" : "None";
   const subscribeSummary = !subscribeAnimation.enabled ? "Off" : contentFormat === "long" ? "Midpoint and final 30 s" : `${subscribeAnimation.shortFormLeadSeconds} s before the end`;
-  const advancedSummary = `${contentFormat === "long" ? "16:9" : aspectRatio} · ${minDuration}–${maxDuration} s${libraryOverlaysEnabled && libraryOverlaysSupported ? " · B-roll on" : ""}`;
+  // The line wraps on a narrow page; the length range stays in one piece.
+  const advancedSummary = <>{contentFormat === "long" ? "16:9" : aspectRatio} · <span className="keep-together">{minDuration}–{maxDuration} s</span>{libraryOverlaysEnabled && libraryOverlaysSupported ? " · B-roll on" : ""}</>;
 
   return <div className="page projects-page">
     {/* Every screen carries exactly one h1. The page introduction that used to
@@ -273,19 +274,15 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
         <div className="create-mode-controls">
           <div className="segmented" aria-label="Creation mode">
             <button type="button" aria-pressed={sourceProfile === "speech"} className={sourceProfile === "speech" ? "active" : ""} onClick={() => { setError(null); setSourceProfile("speech"); }}><Film size={15} /> Clip mode</button>
-            <button type="button" aria-label="Music / sung vocals" aria-pressed={sourceProfile === "music"} className={sourceProfile === "music" ? "active" : ""} onClick={() => { setError(null); setSourceProfile("music"); setBatchMode("standard"); setCount(Math.min(30, batchMode === "high_volume" ? Math.min(500, Math.max(1, Number(highVolumeCount) || 1)) : count)); setContentFormat("short"); setAspectRatio("9:16"); setBurnSubtitles(true); }}><span className="music-mode-icon" aria-hidden="true">♫</span> Music mode</button>
+            <button type="button" aria-label="Music mode: Music / sung vocals" aria-pressed={sourceProfile === "music"} className={sourceProfile === "music" ? "active" : ""} onClick={() => { setError(null); setSourceProfile("music"); setBatchMode("standard"); setCount(Math.min(30, batchMode === "high_volume" ? Math.min(500, Math.max(1, Number(highVolumeCount) || 1)) : count)); setContentFormat("short"); setAspectRatio("9:16"); setBurnSubtitles(true); }}><span className="music-mode-icon" aria-hidden="true">♫</span> Music mode</button>
           </div>
         </div>
       </div>
 
-      {providersLoaded && !hasSelectedProvider && !ollamaReady && !providerCalloutDismissed && <div className="provider-callout"><Sparkles size={17} /><div><strong>Add optional AI providers</strong><span>OpenRouter can improve Smart planning. Local modes stay available.</span></div><div className="provider-callout-actions"><Button onClick={onConfigureProviders}>Configure providers</Button><Button variant="ghost" onClick={() => {
-        setProviderCalloutDismissed(true);
-        try { localStorage.setItem(PROVIDER_CALLOUT_DISMISSED_KEY, "true"); } catch { /* Storage can be unavailable in hardened browsers. */ }
-      }}>Continue locally</Button></div></div>}
-
       <div className="create-grid">
+        <div className="create-sheet">
         <div className="create-step source-step">
-          <div className="step-label"><StepBadge step={1} /><span className="step-label-text">Add source</span></div>
+          <div className="step-label"><StepBadge step={1} /><h3 className="step-label-text">Add source</h3></div>
           <VideoSourcePicker mode={sourceType} onModeChange={(next) => { setError(null); setSourceType(next as "file" | "url"); }} file={file} onFile={(next, pickerError) => { setFile(next); setSourceDuration(null); if (pickerError) setError(pickerError); else setError(null); }} url={url} onUrl={setUrl} downloadAction={<VideoOnlyDownload url={url} />} />
           {healthChecked && <div className="engine-summary">
             <span className={`engine-dot ${health?.status || "offline"}`} aria-hidden="true" />
@@ -299,11 +296,11 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
         </div>
 
         <div className="create-step style-step">
-          <div className="step-label"><StepBadge step={2} /><span className="step-label-text">Choose the output</span></div>
+          <div className="step-label"><StepBadge step={2} /><h3 className="step-label-text">Choose the output</h3></div>
           <FieldGroup title="Editorial style">
-            <div className="style-grid">
+            <div className="style-grid choices">
               {editorialStyles.map((item) => <button type="button" key={item.id} className={style === item.id ? "style-card active" : "style-card"} onClick={() => setStyle(item.id)} aria-pressed={style === item.id}>
-                <span className="style-card-title"><strong>{item.label}</strong><Check className="style-card-check" size={16} aria-hidden="true" /></span><small>{item.note}</small>
+                <strong>{item.label}</strong><small>{item.note}</small>
               </button>)}
             </div>
           </FieldGroup>
@@ -352,6 +349,10 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
               </div>
               <p className="form-hint">{effectivePolicy === "engine_only" ? "All processing stays on this machine; no API calls are made." : effectivePolicy === "ollama" ? "Uses your Ollama server for supported text features and falls back to local processing. OpenRouter is not used." : "Uses a connected API for supported text features and falls back to local processing."}</p>
             </FieldGroup>
+            {providersLoaded && !hasSelectedProvider && !ollamaReady && !providerCalloutDismissed && <div className="provider-callout"><Sparkles size={17} /><div><strong>Add optional AI providers</strong><span>OpenRouter can improve Smart planning. Local modes stay available.</span></div><div className="provider-callout-actions"><Button onClick={onConfigureProviders}>Configure providers</Button><Button variant="ghost" onClick={() => {
+              setProviderCalloutDismissed(true);
+              try { localStorage.setItem(PROVIDER_CALLOUT_DISMISSED_KEY, "true"); } catch { /* Storage can be unavailable in hardened browsers. */ }
+            }}>Continue locally</Button></div></div>}
           </>
           {sourceProfile === "speech" && <div className="create-option-list">
             <OptionRow id="subtitle" title="Subtitle style" summary={subtitleSummary} open={openRows.has("subtitle")} onToggle={() => toggleRow("subtitle")}>
@@ -384,25 +385,25 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
             </Field>
             <div role="group" aria-label="Lyrics subtitle theme">
             <p className="music-theme-group-label">Current styles</p>
-            <div className="music-theme-options">
+            <div className="music-theme-options choices">
               <button type="button" aria-label="Clean sans" aria-pressed={musicTheme === "clean"} className={musicTheme === "clean" ? "active" : ""} onClick={() => setMusicTheme("clean")}><span className="theme-clean">i’ve<br />forgotten<br />about</span><strong>Clean sans</strong><small>White · compact</small></button>
               <button type="button" aria-label="Warm highlight" aria-pressed={musicTheme === "warm"} className={musicTheme === "warm" ? "active" : ""} onClick={() => setMusicTheme("warm")}><span className="theme-warm">do you think<br />that i’ve forgotten<br />about</span><strong>Warm highlight</strong><small>Soft yellow accents</small></button>
               <button type="button" aria-label="Soft serif" aria-pressed={musicTheme === "serif"} className={musicTheme === "serif" ? "active" : ""} onClick={() => setMusicTheme("serif")}><span className="theme-serif">do you think<br />that i’ve forgotten<br />about</span><strong>Soft serif</strong><small>Light editorial</small></button>
             </div>
             <p className="music-theme-group-label">Reference styles</p>
-            <div className="music-theme-options">
+            <div className="music-theme-options choices">
               <button type="button" aria-label="Reference white sans" aria-pressed={musicTheme === "reference_white_sans"} className={musicTheme === "reference_white_sans" ? "active" : ""} onClick={() => setMusicTheme("reference_white_sans")}><span className="theme-reference-white-sans">i’ve<br />forgotten<br />about</span><strong>Reference white sans</strong><small>Light · stacked</small></button>
               <button type="button" aria-label="Reference yellow sans" aria-pressed={musicTheme === "reference_yellow_sans"} className={musicTheme === "reference_yellow_sans" ? "active" : ""} onClick={() => setMusicTheme("reference_yellow_sans")}><span className="theme-reference-yellow-sans">do you think<br />that i’ve forgotten<br />about</span><strong>Reference yellow sans</strong><small>Pale yellow · spaced</small></button>
               <button type="button" aria-label="Reference white serif" aria-pressed={musicTheme === "reference_white_serif"} className={musicTheme === "reference_white_serif" ? "active" : ""} onClick={() => setMusicTheme("reference_white_serif")}><span className="theme-reference-white-serif">do you think<br />that i’ve forgotten<br />about</span><strong>Reference white serif</strong><small>White · editorial</small></button>
             </div>
             <p className="music-theme-group-label">Typography styles</p>
-            <div className="music-theme-options">
+            <div className="music-theme-options choices">
               <button type="button" aria-label="Condensed black" aria-pressed={musicTheme === "condensed_black"} className={musicTheme === "condensed_black" ? "active" : ""} onClick={() => setMusicTheme("condensed_black")}><span className="theme-condensed-black">do you think<br />that i’ve forgotten<br />about</span><strong>Condensed black</strong><small>Narrow · light halo</small></button>
               <button type="button" aria-label="Condensed white" aria-pressed={musicTheme === "condensed_white"} className={musicTheme === "condensed_white" ? "active" : ""} onClick={() => setMusicTheme("condensed_white")}><span className="theme-condensed-white">do you think<br />that i’ve forgotten<br />about</span><strong>Condensed white</strong><small>Narrow · for dark footage</small></button>
               <button type="button" aria-label="Handwritten stack" aria-pressed={musicTheme === "handwritten_stack"} className={musicTheme === "handwritten_stack" ? "active" : ""} onClick={() => setMusicTheme("handwritten_stack")}><span className="theme-handwritten-stack">do you<br />think that<br />i’ve</span><strong>Handwritten stack</strong><small>White · vertical stack</small></button>
             </div>
             <p className="music-theme-group-label">Highlight styles</p>
-            <div className="music-theme-options">
+            <div className="music-theme-options choices">
               <button type="button" aria-label="Karaoke focus" aria-pressed={musicTheme === "karaoke_focus"} className={musicTheme === "karaoke_focus" ? "active" : ""} onClick={() => setMusicTheme("karaoke_focus")}><span className="theme-karaoke-focus">do you <em>think</em><br />that i’ve forgotten<br />about</span><strong>Karaoke focus</strong><small>Sung word accented</small></button>
               <button type="button" aria-label="Soft glow" aria-pressed={musicTheme === "soft_glow"} className={musicTheme === "soft_glow" ? "active" : ""} onClick={() => setMusicTheme("soft_glow")}><span className="theme-soft-glow">do you think<br />that i’ve forgotten<br />about</span><strong>Soft glow</strong><small>White · gentle glow</small></button>
               <button type="button" aria-label="Lyric plate" aria-pressed={musicTheme === "lyric_plate"} className={musicTheme === "lyric_plate" ? "active" : ""} onClick={() => setMusicTheme("lyric_plate")}><span className="theme-lyric-plate"><i>do you think</i><i>that i’ve forgotten</i><i>about</i></span><strong>Lyric plate</strong><small>Dark translucent plate</small></button>
@@ -416,8 +417,10 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
           </div>}
         </div>
 
+        </div>
+        <div className="create-sheet create-sheet-finish">
         <div className="create-step action-step">
-          <div className="step-label"><StepBadge step={3} /><span className="step-label-text">Name and create</span></div>
+          <div className="step-label"><StepBadge step={3} /><h3 className="step-label-text">Name and create</h3></div>
           <FieldGroup title="Destination">
             <Field label="Project name" hint="Optional. Leave blank for a generated name."><input id="project-name" aria-label="Project name" value={projectName} maxLength={160} onChange={(event) => setProjectName(event.target.value)} placeholder="e.g. Launch highlights" /></Field>
             <div className="folder-picker"><Field label="Business folder"><select aria-label="Business folder" value={libraryFolderId} onChange={(event) => setLibraryFolderId(event.target.value)}>{folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></Field><Button variant="ghost" onClick={addFolder}><Plus size={13} /> New folder</Button></div>
@@ -457,7 +460,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
             <Button variant="primary" className="create-button" disabled={submitting || health?.ffmpeg === false || Boolean(musicConfigurationMessage)} onClick={submit}>{submitting ? "Creating…" : <><Plus size={16} /> {`Create ${activeCount} ${contentFormat === "long" ? "landscape clip" : "short clip"}${activeCount === 1 ? "" : "s"}`}</>}</Button>
           </div>
         </div>
-
+        </div>
       </div>
     </section>
 

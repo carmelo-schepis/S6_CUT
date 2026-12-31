@@ -336,7 +336,7 @@ export async function createClipProject(page: Page, options: {
   await page.getByRole("button", { name: options.mode, exact: true }).click();
   if (options.format) await page.getByRole("button", { name: options.format === "long" ? "Long form · 16:9" : "Short form · 9:16", exact: true }).click();
   if (options.batch) await page.getByRole("button", { name: options.batch === "high-volume" ? /High-volume/ : /Standard/ }).click();
-  const musicProfile = page.getByRole("button", { name: "Music / sung vocals", exact: true });
+  const musicProfile = page.getByRole("button", { name: "Music mode: Music / sung vocals", exact: true });
   if (options.sourceProfile === "music") await musicProfile.click();
   else if (options.sourceProfile === "speech" && await musicProfile.getAttribute("aria-pressed") === "true") await musicProfile.click();
 

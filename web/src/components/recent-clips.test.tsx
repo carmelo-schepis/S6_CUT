@@ -44,6 +44,27 @@ describe("Recent clips", () => {
     expect(articles[1]).toHaveTextContent("Campaign");
   });
 
+  it("shows a clip's still in its own shape, and the video only when there is no usable still", async () => {
+    const still = { ...makeAsset("still"), thumbnailUrl: "/signed/still.jpg" };
+    const wide = { ...makeAsset("wide"), thumbnailUrl: "/signed/wide.jpg", width: 1920, height: 1080 };
+    const plain = makeAsset("plain");
+    recent.mockResolvedValue(page([still, wide, plain]));
+    const { container } = render(<RecentClips onSelectAsset={vi.fn()} />);
+    await screen.findAllByText("Same title");
+    const card = (id: string) => container.querySelector(`[data-asset-id="${id}"]`) as HTMLElement;
+    await waitFor(() => expect(card("still").querySelector("img")).toHaveAttribute("src", "/signed/still.jpg"));
+    expect(card("still").querySelector("video")).toBeNull();
+    expect(card("still")).not.toHaveClass("wide");
+    expect(card("wide")).toHaveClass("wide");
+    expect(card("plain").querySelector("video")).toHaveAttribute("src", "/signed/plain");
+
+    fireEvent.error(card("still").querySelector("img") as HTMLElement);
+    await waitFor(() => expect(card("still").querySelector("video")).toHaveAttribute("src", "/signed/still"));
+    expect(card("still").querySelector("img")).toBeNull();
+    // A missing still is not a stale address: the list is not asked for again.
+    expect(recent).toHaveBeenCalledTimes(1);
+  });
+
   it("revalidates after an output-publication Library change event", async () => {
     const before = makeAsset("before", "Previously published");
     const after = makeAsset("after", "Newly published");

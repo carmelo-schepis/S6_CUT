@@ -379,7 +379,7 @@ async function createProject(page: Page, options: CreateOptions) {
   checkpoint("url-filled");
   await page.getByLabel("Project name").fill(options.name);
   checkpoint("name-filled");
-  if (options.music) await page.getByRole("button", { name: "Music / sung vocals", exact: true }).click();
+  if (options.music) await page.getByRole("button", { name: "Music mode: Music / sung vocals", exact: true }).click();
   checkpoint("profile-selected");
   const countValue = page.locator(".count-control strong");
   for (let guard = 0; guard < 40 && Number(await countValue.textContent()) > options.count; guard += 1) await page.getByRole("button", { name: "Fewer clips", exact: true }).click();
@@ -585,7 +585,7 @@ test("Projects UI: editorial intent stays separate; all subtitle/filter/music ch
     await selectChoice(page, "Video filter", "Black & white");
     await page.screenshot({ path: path.join(evidence, "ui-speech-1440.png"), fullPage: true });
     // Music: regular controls disappear, nine originals remain, three additions, independent choices.
-    await page.getByRole("button", { name: "Music / sung vocals", exact: true }).click();
+    await page.getByRole("button", { name: "Music mode: Music / sung vocals", exact: true }).click();
     await expect(ui.group(page, "Subtitle style"), "regular subtitle choices hidden in Music").toHaveCount(0);
     await expect(ui.group(page, "Heading appearance"), "regular heading appearance hidden in Music").toHaveCount(0);
     await expect(ui.group(page, "Emoji reactions"), "speech emoji reactions hidden in Music").toHaveCount(0);
@@ -644,7 +644,7 @@ test("Speech: real YouTube import renders the selected subtitle style, filter, h
       const fields = await createProject(page, {
         name: styledName, url: candidate.url, music: false, count: 1, min: 8, max: 20, processing: "Smart", editorial: "Educational", captions: true,
         select: async (p) => {
-          await p.getByRole("button", { name: "Music / sung vocals", exact: true }).click();
+          await p.getByRole("button", { name: "Music mode: Music / sung vocals", exact: true }).click();
           await selectChoice(p, "Lyrics subtitle theme", pick.musicTheme);
           await selectChoice(p, "Lyric animation", pick.musicAnimation);
           await selectChoice(p, "Music video filter", "Vintage");

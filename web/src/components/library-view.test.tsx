@@ -291,6 +291,26 @@ describe("LibraryView", () => {
     expect(screen.queryByRole("complementary", { name: "Rule Inspector" })).not.toBeInTheDocument();
   });
 
+  it("gets a new link once when an open clip's own has expired, and says so only while it cannot load", async () => {
+    const renewed = "/api/v1/library/assets/a1/preview?expires=999&signature=new";
+    render(<LibraryView />);
+    await screen.findByText("Acme launch");
+    const lists = mockListAssets.mock.calls.length;
+    mockListAssets.mockResolvedValue([{ ...assets[0], previewUrl: renewed }, assets[1]]);
+    fireEvent.click(screen.getByRole("button", { name: "Preview Acme launch" }));
+    const dialog = screen.getByRole("dialog");
+    const video = dialog.querySelector("video") as HTMLVideoElement;
+    fireEvent.error(video);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("could not be loaded");
+    await waitFor(() => expect(video).toHaveAttribute("src", renewed));
+    fireEvent.loadedMetadata(video);
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.error(video);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("could not be loaded");
+    expect(mockListAssets).toHaveBeenCalledTimes(lists + 1);
+  });
+
   it("puts Star and Remove in the preview inspector and keeps delete confirmation above the preview", async () => {
     mockUpdateAsset.mockResolvedValueOnce({ ...assets[0], starred: true });
     render(<LibraryView />);
@@ -351,6 +371,14 @@ describe("LibraryView", () => {
     expect(document.body.style.overflow).toBe("hidden");
     fireEvent.click(screen.getByRole("button", { name: "Close video preview" }));
     expect(document.body.style.overflow).toBe("");
+  });
+
+  it("shows how long a clip runs on its card, and nothing for media without a length", async () => {
+    mockListAssets.mockResolvedValueOnce([{ ...assets[0], durationSeconds: 102.8 }, assets[1]]);
+    render(<LibraryView />);
+    const card = (await screen.findByText("Acme launch")).closest("article") as HTMLElement;
+    expect(within(card).getByText("1:43")).toHaveClass("asset-duration");
+    expect(document.querySelectorAll(".asset-duration")).toHaveLength(1);
   });
 
   it("renders isolated card controls without nested buttons or article activation", async () => {
