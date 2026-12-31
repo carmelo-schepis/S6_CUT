@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShortsJob, createShortsSourceJob, listAssets, listJobs } from "../api";
 import type { Job, LibraryAsset } from "../types";
@@ -45,6 +45,15 @@ describe("ShortsEditorView", () => {
     // top-level complementary landmark.
     expect(workspace.getAttribute("aria-label")).toBeNull();
     expect(document.querySelector("aside.shorts-right-column")).toHaveAttribute("aria-label", "Clips and editing assistant");
+  });
+
+  it("exposes editor tool selectors as pressed buttons, not incomplete tabs", async () => {
+    render(<ShortsEditorView onJobCreated={vi.fn()} />);
+    const tools = screen.getByRole("group", { name: "Editor tools" });
+    expect(within(tools).getByRole("button", { name: "Media" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(tools).getByRole("button", { name: "Filters" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(within(tools).getByRole("button", { name: "Filters" }));
+    expect(within(tools).getByRole("button", { name: "Filters" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("shows a useful Library empty state when no videos exist", async () => {
@@ -335,7 +344,7 @@ describe("ShortsEditorView", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /Library/ }));
     fireEvent.change(await screen.findByLabelText("Library video"), { target: { value: asset.id } });
     await screen.findByRole("heading", { level: 2, name: asset.title });
-    fireEvent.click(screen.getByRole("tab", { name: "Text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Text" }));
     fireEvent.click(screen.getByRole("button", { name: "Add text overlay" }));
     const overlay = screen.getByRole("button", { name: "Text overlay: Your text" });
     const frame = document.querySelector(".shorts-video-frame")!;
@@ -357,7 +366,7 @@ describe("ShortsEditorView", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /Library/ }));
     fireEvent.change(await screen.findByLabelText("Library video"), { target: { value: asset.id } });
     await screen.findByRole("heading", { level: 2, name: asset.title });
-    fireEvent.click(screen.getByRole("tab", { name: "Text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Text" }));
     fireEvent.click(screen.getByRole("button", { name: "Add text overlay" }));
     expect(screen.getByRole("button", { name: "Text overlay: Your text" })).toBeInTheDocument();
   });
@@ -415,7 +424,7 @@ describe("ShortsEditorView", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /Library/ }));
     fireEvent.change(await screen.findByLabelText("Library video"), { target: { value: asset.id } });
     await screen.findByRole("heading", { level: 2, name: asset.title });
-    fireEvent.click(screen.getByRole("tab", { name: "Filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     fireEvent.change(screen.getByLabelText("Filter preset"), { target: { value: "tint" } });
     const tint = screen.getByLabelText("Tint color");
     fireEvent.focus(tint);
@@ -465,7 +474,7 @@ describe("ShortsEditorView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Redo" }));
     expect(trimStart).toHaveValue(0.5);
 
-    fireEvent.click(screen.getByRole("tab", { name: "Filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     fireEvent.change(screen.getByLabelText("Filter preset"), { target: { value: "tint" } });
     const tint = screen.getByLabelText("Tint color");
     fireEvent.focus(tint);
