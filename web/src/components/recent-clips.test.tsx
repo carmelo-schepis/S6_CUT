@@ -44,6 +44,12 @@ describe("Recent clips", () => {
     expect(articles[1]).toHaveTextContent("Campaign");
   });
 
+  it("carries rounded seconds into the next minute", async () => {
+    recent.mockResolvedValue(page([{ ...makeAsset("near-minute"), durationSeconds: 59.6 }]));
+    render(<RecentClips onSelectAsset={vi.fn()} />);
+    expect(await screen.findByText("1:00 · 1080 × 1920")).toBeInTheDocument();
+  });
+
   it("revalidates after an output-publication Library change event", async () => {
     const before = makeAsset("before", "Previously published");
     const after = makeAsset("after", "Newly published");
