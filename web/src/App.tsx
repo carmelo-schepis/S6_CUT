@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { ChevronsLeft, ChevronsRight, CircleHelp, BriefcaseBusiness, Download, Film, FolderKanban, Library, LoaderCircle, Scissors, Settings, SlidersHorizontal } from "lucide-react";
 import { getHealth, listJobs, listProfiles, listProjects, readableError } from "./api";
 import { DownloaderView } from "./components/downloader-view";
@@ -106,6 +106,10 @@ export function App() {
   const cancelRailPeek = () => { window.clearTimeout(railPeekTimer.current); railPeekTimer.current = undefined; };
   const startRailPeek = () => { cancelRailPeek(); railPeekTimer.current = window.setTimeout(() => setRailPeek(true), RAIL_PEEK_DELAY_MS); };
   const endRailPeek = () => { cancelRailPeek(); setRailPeek(false); };
+  // Keyboard focus also holds the folded rail open, and pressing the mouse drops
+  // that focus. Peek for the press, or the rail folds between press and release
+  // and the click misses the destination under the pointer.
+  const holdRailForPress = (event: PointerEvent<HTMLElement>) => { if (event.currentTarget.querySelector(":focus-visible")) { cancelRailPeek(); setRailPeek(true); } };
   useEffect(() => cancelRailPeek, []);
   const refreshRevision = useRef(0);
 
@@ -309,7 +313,7 @@ export function App() {
         document.getElementById("main-content")?.focus();
       }}
     >Skip to main content</a>
-    <aside className="app-rail" aria-label="Primary navigation" data-peek={railPeek ? "open" : undefined} onPointerEnter={(event) => { if (event.pointerType === "mouse") startRailPeek(); }} onPointerLeave={endRailPeek} onClickCapture={endRailPeek}>
+    <aside className="app-rail" aria-label="Primary navigation" data-peek={railPeek ? "open" : undefined} onPointerEnter={(event) => { if (event.pointerType === "mouse") startRailPeek(); }} onPointerLeave={endRailPeek} onPointerDownCapture={holdRailForPress} onClickCapture={endRailPeek}>
       <button className="brand-button" onClick={() => setPage("projects")} aria-label="S6_cut Projects">
         <img src="/app-icon.png" alt="" /><span><span className="brand-accent">S6</span>_cut</span>
       </button>

@@ -65,3 +65,22 @@ export function hasLiveWork(jobs: Job[]): boolean {
 export function jobPollInterval(jobs: Job[]): number {
   return hasLiveWork(jobs) ? 4_000 : 20_000;
 }
+
+const retryableFailedJobStates = new Set(["partial", "failed"]);
+
+/** True when the engine accepts bulk `retry-failed` for a clip job (excluding import-only retries). */
+export function canRetryFailedOutputs(job: Job | null | undefined): boolean {
+  if (!job || job.mode !== "clip" || !retryableFailedJobStates.has(job.state)) return false;
+  if (job.state === "failed") {
+    if (job.clips.some((clip) => clip.state === "failed")) return true;
+    return !job.canRetryImport && !job.downloadProgress;
+  }
+  return job.clips.some((clip) => clip.state !== "complete")
+    || job.stage === "failed"
+    || job.steps.some((step) => step.status === "failed");
+}
+
+/** True when the engine accepts single-clip retry for a clip on this job. */
+export function canRetryClip(job: Job | null | undefined, clip: { state: string }): boolean {
+  return Boolean(job && job.mode === "clip" && retryableFailedJobStates.has(job.state) && clip.state === "failed");
+}
