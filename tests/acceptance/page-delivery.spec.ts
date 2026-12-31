@@ -45,7 +45,7 @@ test("a repeat visit through the service worker downloads no script or style aga
   let served: { path: string; status: number }[] = [];
   const proxy = createServer((incoming, response) => {
     const send = upstream.protocol === "https:" ? proxyRequestHttps : proxyRequest;
-    const forward = send(new URL(incoming.url!, upstream), { method: incoming.method, headers: { ...incoming.headers, host: upstream.host } }, (result) => {
+    const forward = send({ protocol: upstream.protocol, hostname: upstream.hostname, port: upstream.port, path: incoming.url, method: incoming.method, headers: { ...incoming.headers, host: upstream.host } }, (result) => {
       served.push({ path: incoming.url!, status: result.statusCode! });
       response.writeHead(result.statusCode!, result.headers);
       result.pipe(response);
