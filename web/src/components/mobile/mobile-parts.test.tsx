@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ClipStrip, Poster } from "./mobile-parts";
+import { overview, runningJob } from "./mobile-fixtures";
+import { workGroups } from "./mobile-model";
+import { ClipStrip, Poster, RunningRow } from "./mobile-parts";
 
 describe("Poster", () => {
   it("keeps the still it loaded when the engine re-signs the same link on a status poll", () => {
@@ -41,5 +43,14 @@ describe("ClipStrip", () => {
     expect(screen.getByRole("button", { name: "Preview Not ready" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Preview Playable" }));
     expect(onPreview).toHaveBeenCalledWith({ id: "a", title: "Playable", mediaType: "video/mp4", previewUrl: "/p/a.mp4" }, expect.any(HTMLButtonElement));
+  });
+});
+
+describe("RunningRow", () => {
+  // Inside a button, a progress bar contributes its value to the button's name, not its own label.
+  it("keeps the percent sign in the spoken name of the row button", () => {
+    const [item] = workGroups(overview({ running: [runningJob()] })).running;
+    render(<RunningRow item={item} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button")).toHaveAccessibleName(/62%$/);
   });
 });
