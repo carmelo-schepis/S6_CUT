@@ -7,6 +7,7 @@ import { Button, EmptyState, Field, IconButton, Progress, Skeleton, StatusBadge,
 import { jobFacts } from "../status-format";
 import { editorialStyleLabel } from "../editorial-styles";
 import { canRetryClip, canRetryFailedOutputs } from "../project-status";
+import { shortcutBlocked } from "../shortcuts";
 import { isTerminalJob, ProcessingState } from "./processing-state";
 import { LazyVideoThumbnail } from "./lazy-video-thumbnail";
 import { ProcessChecklist } from "./process-checklist";
@@ -434,7 +435,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
   useEffect(() => { transportRef.current = { toggle: togglePreviewPlayback, nudge: nudgePreview }; });
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || shortcutBlocked(event)) return;
       const target = event.target as HTMLElement | null;
       if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName || "")) return;
       const key = event.key.toLowerCase();

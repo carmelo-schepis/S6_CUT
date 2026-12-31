@@ -492,7 +492,13 @@ test.describe("workspace design system", () => {
             || style.webkitLineClamp !== "none"
             || style.overflow === "auto" || style.overflow === "scroll"
             || style.overflowX === "auto" || style.overflowX === "scroll";
-          const overflowBy = Math.max(element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight);
+          // A font can reserve more height than the line has (Noto Sans does). In a box
+          // that clips nothing, that empty overhang below the line is not lost text.
+          const range = document.createRange();
+          range.selectNodeContents([...element.childNodes].find((node) => node.nodeType === 3 && node.nodeValue?.trim())!);
+          const overhang = style.overflowY === "visible"
+            ? Math.max(0, Math.ceil(((range.getClientRects()[0]?.height ?? 0) - Number.parseFloat(style.lineHeight)) / 2)) || 0 : 0;
+          const overflowBy = Math.max(element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight - overhang);
           if (!truncates && overflowBy > 1) clipped.push({ text: text.slice(0, 48), cls: String(element.className).slice(0, 40), overflowBy });
 
           // White, PicThing's neutral-400 secondary copy, or the brand pink —

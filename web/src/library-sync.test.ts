@@ -49,6 +49,25 @@ describe("bounded library revalidation", () => {
     vi.advanceTimersByTime(1000);
     expect(load).not.toHaveBeenCalled();
   });
+
+  it("does not start a queued follow-up after disposal", async () => {
+    let releaseLoad: () => void = () => undefined;
+    const load = vi.fn(() => new Promise<void>((resolve) => { releaseLoad = resolve; }));
+    const reval = createBoundedRevalidation(load);
+    reval.signal();
+    vi.advanceTimersByTime(400);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    reval.signal();
+    vi.advanceTimersByTime(400);
+    expect(load).toHaveBeenCalledTimes(1);
+    releaseLoad();
+    await Promise.resolve();
+    // The follow-up is now queued on a timer that disposal must stop.
+    reval.dispose();
+    vi.advanceTimersByTime(0);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("library-changed event bus", () => {

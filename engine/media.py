@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -7,6 +8,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import struct
 import selectors
@@ -20,6 +22,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from .child_process import TailReader, stop_process
 from .config import Settings
 from .editing_presets import GRADED_FILTERS, SPEECH_PRESETS, SpeechPreset, emoji_mode_choice, heading_style_choice, normalize_editing_presentation, speech_preset, video_filter_choice
 from .emoji_assets import find_emoji_sequences, resolve_emoji
@@ -388,24 +391,25 @@ def run(command: list[str], *, cwd: Path | None = None, timeout: int = 3600, can
         if cancellation_callback is None:
             result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False)
         else:
-            process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            started = time.monotonic()
-            while process.poll() is None:
-                if cancellation_callback():
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
-                    raise TranscriptionCancelled("Media operation cancelled")
-                if time.monotonic() - started > timeout:
-                    process.kill()
-                    process.wait()
-                    raise MediaError(f"{Path(command[0]).name} timed out")
-                time.sleep(.05)
-            stdout, stderr = process.communicate()
-            result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            readers: list[TailReader] = []
+            try:
+                for stream in (process.stdout, process.stderr):
+                    readers.append(TailReader(stream))
+                deadline = time.monotonic() + timeout
+                while process.poll() is None:
+                    asked = time.monotonic()
+                    if cancellation_callback():
+                        raise TranscriptionCancelled("Media operation cancelled")
+                    # The callback blocks while a job is paused; that is not processing time.
+                    deadline += time.monotonic() - asked
+                    if time.monotonic() > deadline:
+                        raise MediaError(f"{Path(command[0]).name} timed out")
+                    time.sleep(.05)
+            finally:
+                stop_process(process)
+                captured = [reader.finish() for reader in readers]
+            result = subprocess.CompletedProcess(command, process.returncode, *captured)
     except TranscriptionCancelled:
         raise
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -700,7 +704,7 @@ def _run_ytdlp_download(
     pending = bytearray()
     postprocessing = False
     try:
-        process = subprocess.Popen(command, cwd=target_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+        process = subprocess.Popen(command, cwd=target_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0, start_new_session=True)
         _download_update(progress_callback, phase="connecting", downloaded_bytes=0, total_bytes=None, percent=None, message="Connecting to YouTube")
         assert process.stdout is not None
         selector = selectors.DefaultSelector()
@@ -794,8 +798,6 @@ def _run_ytdlp_download(
             if cancellation_callback:
                 cancel_started = time.monotonic()
                 if cancellation_callback():
-                    process.terminate()
-                    process.wait(timeout=5)
                     raise TranscriptionCancelled("YouTube import cancelled")
                 # Blocking in the callback while a job is paused is not download inactivity.
                 blocked = time.monotonic() - cancel_started
@@ -831,9 +833,13 @@ def _run_ytdlp_download(
     except DownloadStalled:
         raise
     except (OSError, subprocess.TimeoutExpired) as exc:
-        if process and process.poll() is None:
-            process.kill(); process.wait()
         raise MediaError(redact(str(exc))) from exc
+    finally:
+        if process:
+            stop_process(process)
+            # yt-dlp's own FFmpeg outlives it; the group is already empty after a normal exit.
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
     return [item for item in target_dir.glob("source-*") if item.suffix.casefold() in ALLOWED_VIDEO_SUFFIXES and item.is_file()]
 
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Check, CircleStop, Clock3, Film, GripVertical, MessageSquare, PanelRight, RefreshCw, RotateCcw, RotateCw, Scissors, Send, Sparkles, WandSparkles, X } from "lucide-react";
 import { controlJob, createShortsJob, createShortsSourceJob, listAssets, listJobs, readableError, retryClip } from "../api";
 import { canRetryClip } from "../project-status";
+import { shortcutBlocked } from "../shortcuts";
 import { DEFAULT_SUBSCRIBE_ANIMATION, type Clip, type Job, type LibraryAsset, type SubscribeAnimationConfig } from "../types";
 import { Button, StatusBadge, formatDimensions, formatDuration, resolveOutputAspectRatio, useSingleFlight } from "./common";
 import { LazyVideoThumbnail } from "./lazy-video-thumbnail";
@@ -381,7 +382,7 @@ export function ShortsEditorView({ onJobCreated }: { onJobCreated: () => void })
     recordSnapshot({ edit: before.edit, overlays });
     setTextOverlays(overlays);
   };
-  useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape" && propertiesOpen) { setPropertiesOpen(false); [...document.querySelectorAll<HTMLElement>("[data-property-toggle]")].find((element) => element.getClientRects().length > 0)?.focus(); } }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, [propertiesOpen]);
+  useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape" && propertiesOpen && !shortcutBlocked(event)) { setPropertiesOpen(false); [...document.querySelectorAll<HTMLElement>("[data-property-toggle]")].find((element) => element.getClientRects().length > 0)?.focus(); } }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, [propertiesOpen]);
   // Fullscreen is requested on the aspect frame rather than the <video> so the
   // trim overlay and letterboxing expand with the picture.
   const expandPreview = () => { void (frameRef.current || videoRef.current)?.requestFullscreen?.().catch(() => undefined); };
@@ -395,7 +396,7 @@ export function ShortsEditorView({ onJobCreated }: { onJobCreated: () => void })
   });
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || shortcutBlocked(event)) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && ["text", "search", "url", "tel", "email", "password", "number"].includes(target.type)))) return;
       const key = event.key.toLowerCase();

@@ -14,7 +14,7 @@ export default mergeConfig(
       css: true,
       // jsdom renders the full stylesheet and some interaction tests are
       // heavy; leave headroom for parallel suite runs.
-      testTimeout: 15_000,
+      testTimeout: 30_000,
     },
   }),
 );

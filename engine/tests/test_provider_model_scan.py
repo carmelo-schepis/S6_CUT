@@ -169,6 +169,25 @@ def test_route_status_codes_for_the_scan():
     assert client.post("/api/v1/provider-models/scan", json={"provider": "other", "ollamaUrl": OLLAMA_URL}).status_code == 422
 
 
+def test_an_internal_key_error_is_not_reported_as_a_missing_profile(monkeypatch):
+    async def broken(*_: object):
+        raise KeyError("internal bug")
+
+    profile_id = _save(ollama_url=OLLAMA_URL)
+    monkeypatch.setattr(profiles, "ollama_models", broken)
+    client = TestClient(app_module.app, raise_server_exceptions=False)
+    assert client.post("/api/v1/provider-models/scan", json={"provider": "ollama", "ollamaUrl": OLLAMA_URL}).status_code == 500
+    tested = client.post(f"/api/v1/profiles/{profile_id}/test")
+    assert tested.status_code == 422 and "Profile not found" not in tested.text
+
+
+def test_a_missing_profile_is_still_a_404():
+    client = TestClient(app_module.app)
+    for action in ("test", "duplicate"):
+        response = client.post(f"/api/v1/profiles/missing/{action}")
+        assert response.status_code == 404 and response.json()["detail"] == "Profile not found"
+
+
 def test_an_offline_ollama_server_is_a_503_with_the_docker_hint():
     def unreachable(method, url, kwargs):
         raise httpx.ConnectError("connection refused")
