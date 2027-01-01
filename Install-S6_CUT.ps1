@@ -125,7 +125,7 @@ if (Test-Path -LiteralPath (Join-Path $InstallDir "compose.yaml")) {
 }
 $ProjectName = if ($ChosenProject) { $ChosenProject } else { $SavedProject }
 # Go raw strings: Windows PowerShell 5.1 drops double quotes inside native arguments.
-$Owners = @(docker ps -a --filter "label=com.docker.compose.service=engine" --format '{{.Label `com.docker.compose.project`}}|{{.Label `com.docker.compose.project.working_dir`}}')
+$Owners = @(docker ps -a --filter "label=com.docker.compose.project" --format '{{.Label `com.docker.compose.project`}}|{{.Label `com.docker.compose.project.working_dir`}}')
 if ($LASTEXITCODE -ne 0) {
     Die "Could not list the existing Docker containers. Check 'docker ps -a' and re-run the install command."
 }

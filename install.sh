@@ -168,7 +168,7 @@ check_other_installation() {
     project="$(cd "$INSTALL_DIR" && compose_project)" && saved="$(cd "$INSTALL_DIR" && unset COMPOSE_PROJECT_NAME && compose_project)" \
       || die "Could not read the Docker Compose configuration in $INSTALL_DIR. Fix the error above and re-run the install command."
   fi
-  owners="$(docker ps -a --filter "label=com.docker.compose.service=engine" \
+  owners="$(docker ps -a --filter "label=com.docker.compose.project" \
     --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}')"
   while IFS='|' read -r owner folder; do
     [[ -n "$folder" ]] || continue

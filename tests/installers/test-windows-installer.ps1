@@ -59,7 +59,7 @@ function docker {
         return
     }
 
-    if ($Call.StartsWith("ps -a --filter label=com.docker.compose.service=engine ")) {
+    if ($Call.StartsWith("ps -a --filter label=com.docker.compose.project ")) {
         foreach ($Project in $script:MockOwners.Keys) {
             foreach ($Folder in $script:MockOwners[$Project]) { "$Project|$Folder" }
         }

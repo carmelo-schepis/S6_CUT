@@ -87,7 +87,7 @@ if sys.argv[1:] == ['compose', 'config']:
         if key.strip() == 'COMPOSE_PROJECT_NAME':
             name = value.strip()
     print('name: ' + (os.environ.get('COMPOSE_PROJECT_NAME') or name))
-if sys.argv[1:3] == ['ps', '-a'] and os.environ.get('S6_TEST_OWNERS'):
+if sys.argv[1:5] == ['ps', '-a', '--filter', 'label=com.docker.compose.project'] and os.environ.get('S6_TEST_OWNERS'):
     owners = json.loads(os.environ['S6_TEST_OWNERS'])
     print('\\n'.join(name + '|' + folder for name in owners for folder in owners[name]))
 if sys.argv[1:4] == ['compose', 'port', 'engine']:
