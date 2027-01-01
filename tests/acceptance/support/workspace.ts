@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-export const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:8080";
+export const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:18080";
 export const OVERALL_DEADLINE_MS = 15 * 60_000;
 
 /**

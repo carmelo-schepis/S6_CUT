@@ -13,7 +13,7 @@ const artifacts = path.resolve(root, process.env.S6_AI_HOOK_TEXT_ARTIFACTS || "t
 // live acceptance remains opt-in.
 const liveUrl = process.env.S6_AI_HOOK_TEXT_YOUTUBE_URL || "https://www.youtube.com/watch?v=g99k86QzyDk";
 const failureMode = process.env.S6_TEST_MODE === "1" && process.env.S6_TEST_OPENROUTER_FAILURE === "timeout";
-const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:8080";
+const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:18080";
 let liveProfileId: string | undefined;
 
 async function ensureConnectedProvider() {

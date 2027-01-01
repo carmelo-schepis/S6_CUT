@@ -4,7 +4,7 @@ import path from "node:path";
 import { openWorkspaceForProject } from "./support/workspace";
 
 const root = process.cwd();
-const gateway = process.env.S6_ACCEPTANCE_URL || "http://localhost:8080";
+const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:18080";
 const artifacts = path.join(root, "test-artifacts");
 /**
  * The project this walkthrough opens.
@@ -128,7 +128,7 @@ test("terminal exact viewport, screenshot, and ZIP evidence", async ({ browser, 
   await fs.mkdir(artifacts, { recursive: true });
   const projectName = await findCompletedProject(request);
   test.skip(!projectName, "no completed project with an exportable clip is present on this instance");
-  const base = `${process.env.S6_ACCEPTANCE_URL || "http://localhost:8080"}/?terminal-responsive-retest=${new Date().toISOString()}`;
+  const base = `${process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:18080"}/?terminal-responsive-retest=${new Date().toISOString()}`;
   const diagnostics = { consoleErrors: [] as string[], pageErrors: [] as string[], failedRequests: [] as string[], measurements: [] as unknown[] };
 
   for (const [name, width, height] of viewports) {

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { openProjects } from "./support/workspace";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:8080";
+const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:18080";
 const fixture = path.join(root, "tests/fixtures/openrouter-fallback.mp4");
 
 async function snapshot() {
