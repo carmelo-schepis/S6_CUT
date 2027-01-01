@@ -90,16 +90,19 @@ def find_emoji_sequences(text: str) -> list[tuple[int, int, str, Path]]:
     index = 0
     consumed_end = -1
     while index < len(text):
-        first = text[index:index + 1]
-        candidates = buckets.get(first, ())
+        first = text[index]
+        candidates = buckets.get(first)
+        if candidates is None:
+            index += 1
+            continue
         match = next((sequence for sequence in candidates if text.startswith(sequence, index)), None)
         # Never split an unlisted grapheme into a supported base component.
         # In particular, keep unsupported modifier/ZWJ/variation-selector
         # combinations intact rather than rasterizing only their first codepoint.
         if match is not None:
             end = index + len(match)
-            next_character = text[end:end + 1]
-            previous_character = text[index - 1:index] if index else ""
+            next_character = text[end] if end < len(text) else ""
+            previous_character = text[index - 1] if index else ""
             structural = lambda character: character == "\u200d" or "\ufe00" <= character <= "\ufe0f" or "\U0001f3fb" <= character <= "\U0001f3ff"
             previous_was_unmatched_structural = previous_character and structural(previous_character) and index - 1 >= consumed_end
             if (next_character and structural(next_character)) or previous_was_unmatched_structural:
