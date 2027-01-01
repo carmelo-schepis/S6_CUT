@@ -13,18 +13,21 @@ const YOUTUBE_HOSTS = ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu
 export function isYouTubeUrl(value: string) {
   try {
     const parsed = new URL(value.trim());
-    return parsed.protocol === "https:" && YOUTUBE_HOSTS.includes(parsed.hostname);
+    return parsed.protocol === "https:" && YOUTUBE_HOSTS.includes(parsed.hostname) && !parsed.username && !parsed.password && !parsed.port;
   } catch {
     return false;
   }
 }
 
+/** The one video a link names, by the rules of validate_youtube_url in engine/security.py. */
 export function youtubeId(value: string) {
   if (!isYouTubeUrl(value)) return null;
   const parsed = new URL(value.trim());
-  const id = parsed.hostname === "youtu.be" ? parsed.pathname.split("/").filter(Boolean)[0]
-    : parsed.pathname === "/watch" ? parsed.searchParams.get("v")
-      : parsed.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1];
+  const path = parsed.pathname.split("/").filter(Boolean);
+  const ids = parsed.hostname === "youtu.be" ? path
+    : path.length === 1 && path[0] === "watch" ? parsed.searchParams.getAll("v")
+      : path.length === 2 && ["shorts", "embed", "live"].includes(path[0]) ? path.slice(1) : [];
+  const id = ids.length === 1 ? ids[0] : null;
   return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
 }
 

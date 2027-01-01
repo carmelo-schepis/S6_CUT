@@ -112,9 +112,9 @@ describe("Projects create flow", () => {
     mockCreateClipJob.mockResolvedValue({ project, job: undefinedJob });
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://music.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://music.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
-    await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ url: "https://music.youtube.com/watch?v=fixture" })));
+    await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ url: "https://music.youtube.com/watch?v=8xEuFQz4E4A" })));
   });
 
   it.each(["www.music.youtube.com", "www.m.youtube.com", "www.youtu.be", "music.youtube.com.example.com"])("rejects %s, which the engine does not accept", async (host) => {
@@ -172,7 +172,7 @@ describe("Projects create flow", () => {
     fireEvent.blur(count);
     expect(count).toHaveValue("1");
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 1 short clip/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ count: 1 })));
   });
@@ -182,7 +182,7 @@ describe("Projects create flow", () => {
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /High-volume/ }));
     const count = screen.getByRole("textbox", { name: "Clips requested" });
     fireEvent.change(count, { target: { value } });
@@ -200,7 +200,7 @@ describe("Projects create flow", () => {
     expect(count).toHaveAttribute("aria-invalid", "true");
     expect(document.getElementById(count.getAttribute("aria-describedby") || "")).toHaveTextContent("Enter a whole number from 1 to 500.");
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create .* short clips?/i }));
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(mockCreateClipJob).not.toHaveBeenCalled();
@@ -215,7 +215,7 @@ describe("Projects create flow", () => {
     fireEvent.change(count, { target: { value: "501" } });
     expect(count).toHaveValue("500");
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 500 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ batchMode: "high_volume", count: 500 })));
   });
@@ -246,7 +246,7 @@ describe("Projects create flow", () => {
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Long form · 16:9/i }));
     fireEvent.click(screen.getByRole("button", { name: /Advanced controls/i }));
     fireEvent.change(screen.getByLabelText("Minimum seconds"), { target: { value: "600" } });
@@ -283,7 +283,10 @@ describe("Projects create flow", () => {
     await create();
     fireEvent.change(minimum, { target: { value: "9" } });
     expectOnly(url, "Only public HTTPS YouTube URLs are supported.");
-    fireEvent.change(url, { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(url, { target: { value: "https://www.youtube.com/playlist?list=PLfixture" } });
+    await create();
+    expectOnly(url, "Paste the full link to one YouTube video. Playlist and channel links can’t be used.");
+    fireEvent.change(url, { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
 
     fireEvent.change(minimum, { target: { value: "4" } });
     await create();
@@ -307,6 +310,11 @@ describe("Projects create flow", () => {
     expectOnly(null);
     await create();
     expectOnly(maximum, "Long-form clips can be at most 1800 seconds.");
+    fireEvent.click(screen.getByRole("button", { name: /^Short form/ }));
+    expectOnly(null);
+    fireEvent.click(screen.getByRole("button", { name: /^Long form/ }));
+    await create();
+    expectOnly(maximum, "Long-form clips can be at most 1800 seconds.");
     fireEvent.change(maximum, { target: { value: "1800" } });
     expectOnly(null);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -319,17 +327,18 @@ describe("Projects create flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /Music mode/i }));
     openOptions();
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     const song = screen.getByLabelText("YouTube song URL");
     fireEvent.change(song, { target: { value: "https://example.com/song" } });
     const create = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Create 5/i })); });
     await create();
     expect(song).toBeInvalid();
     expect(song).toHaveAccessibleDescription("Only public HTTPS YouTube URLs are supported for the background song.");
-    fireEvent.change(song, { target: { value: "https://example.com/other" } });
+    fireEvent.change(song, { target: { value: "https://www.youtube.com/playlist?list=PLfixture" } });
     expect(song).not.toHaveAttribute("aria-invalid");
     await create();
     expect(song).toBeInvalid();
+    expect(song).toHaveAccessibleDescription("Paste the full link to one YouTube song. Playlist and channel links can’t be used.");
     // An MP3 replaces the refused link.
     fireEvent.change(screen.getByLabelText("Background song MP3"), { target: { files: [new File(["song"], "song.mp3", { type: "audio/mpeg" })] } });
     expect(song).not.toHaveAttribute("aria-invalid");
@@ -345,7 +354,7 @@ describe("Projects create flow", () => {
     expect(screen.queryByRole("button", { name: "Auto" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /Burn in subtitles/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ sourceProfile: "music", processingMode: "smart", burnSubtitles: true, count: 5 })));
   });
@@ -367,7 +376,7 @@ describe("Projects create flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Smart" }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Hook text/i }));
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ hookText: true })));
   });
@@ -377,7 +386,7 @@ describe("Projects create flow", () => {
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalled());
     expect(mockCreateClipJob.mock.calls[0][0]).not.toHaveProperty("hookText");
@@ -401,7 +410,7 @@ describe("Projects create flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /Music \/ sung vocals/ }));
     expect(pressed()).toEqual(["Storytelling"]);
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /^Create/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalled());
     expect(mockCreateClipJob.mock.calls[0][0]).toMatchObject({ style: "serious", sourceProfile: "music" });
@@ -457,7 +466,7 @@ describe("Projects create flow", () => {
     expect(topText).toHaveAttribute("maxLength", "100");
     fireEvent.change(topText, { target: { value: "Sung vocals make the story" } });
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ sourceProfile: "music", musicTopText: "Sung vocals make the story" })));
     expect(mockCreateClipJob.mock.calls[0][0]).not.toHaveProperty("hookText");
@@ -473,7 +482,7 @@ describe("Projects create flow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Top text" }), { target: { value: "Draft should not be sent" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /Hook text/i }));
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalled());
     expect(mockCreateClipJob.mock.calls[0][0]).toHaveProperty("musicTopText", "");
@@ -498,7 +507,7 @@ describe("Projects create flow", () => {
     openOptions();
     if (mode !== "Auto") fireEvent.click(screen.getByRole("button", { name: mode }));
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({ processingMode: expectedMode, burnSubtitles })));
   });
@@ -541,7 +550,7 @@ describe("Projects create flow", () => {
     vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("Storage unavailable", "QuotaExceededError"); });
     render(<ProjectsView health={health} onCreated={onCreated} />);
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(project));
@@ -586,7 +595,7 @@ describe("Projects create flow", () => {
     const profile: ProviderProfile = { id: "p1", name: "Work", textModelId: "openai/gpt-4.1-mini", youtubeMetadataModelId: "google/gemini-2.5-flash-lite", selected: true, persistence: "encrypted", openrouterConfigured: true, textStatus: "connected", status: "connected", capabilities: [], fallbacks: {} };
     const submitUrl = () => {
       fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-      fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+      fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
       fireEvent.click(screen.getByRole("button", { name: /Create \d+ (short|landscape) clips?/i }));
     };
     const toggle = () => screen.getByTestId("youtube-metadata-toggle");
@@ -666,7 +675,7 @@ describe("Local execution selection", () => {
     expect(screen.getByRole("checkbox", { name: /Burn in subtitles/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "Hook text" }));
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" } });
     fireEvent.click(screen.getByRole("button", { name: /Create 5 short clips/i }));
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledWith(expect.objectContaining({
       executionPolicy: "engine_only", processingMode: "auto", burnSubtitles: true, hookText: true,

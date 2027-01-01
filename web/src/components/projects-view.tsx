@@ -5,7 +5,7 @@ import { DEFAULT_SUBSCRIBE_ANIMATION, isOllamaOn, type BatchMode, type ContentFo
 import { Button, Field, FieldGroup, StepBadge, useSingleFlight } from "./common";
 import { VideoSourcePicker } from "./video-source-picker";
 import { OptionRow } from "./option-row";
-import { isYouTubeUrl, VideoOnlyDownload } from "./video-only-download";
+import { isYouTubeUrl, VideoOnlyDownload, youtubeId } from "./video-only-download";
 import { SubscribeAnimationControl } from "./subscribe-animation-control";
 import { RecentClips } from "./recent-clips";
 import { DEFAULT_MUSIC_EDITORIAL_STYLE, MUSIC_EDITORIAL_STYLES, SPEECH_EDITORIAL_STYLES } from "../editorial-styles";
@@ -165,6 +165,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
     if (sourceType === "url") {
       if (!url.trim()) return setError("Paste a supported YouTube URL first.", "source");
       if (!isYouTubeUrl(url)) return setError("Only public HTTPS YouTube URLs are supported.", "source");
+      if (!youtubeId(url)) return setError("Paste the full link to one YouTube video. Playlist and channel links can’t be used.", "source");
     }
       if (!Number.isFinite(requestedCount) || !Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > (batchMode === "high_volume" ? 500 : 30)) return setError(batchMode === "high_volume" ? "High-volume batches support 1–500 requested outputs." : "Standard batches support 1–30 requested outputs.");
       setCount(requestedCount);
@@ -178,6 +179,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
       if (sourceProfile === "music" && musicTopText.length > 100) return setError("Top text must be 100 characters or fewer.");
       if (sourceProfile === "music" && musicTrackFile && musicTrackUrl.trim()) return setError("Choose an MP3 upload or a YouTube song link, not both.");
       if (sourceProfile === "music" && musicTrackUrl.trim() && !isYouTubeUrl(musicTrackUrl)) return setError("Only public HTTPS YouTube URLs are supported for the background song.", "musicTrackUrl");
+      if (sourceProfile === "music" && musicTrackUrl.trim() && !youtubeId(musicTrackUrl)) return setError("Paste the full link to one YouTube song. Playlist and channel links can’t be used.", "musicTrackUrl");
       if (musicConfigurationMessage) return setError(musicConfigurationMessage);
     setSubmitting(true);
     try {
@@ -318,7 +320,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
           <>
             <FieldGroup title="Format">
               <div className="segmented mode-tabs format-tabs" aria-label="Content format">
-                <button type="button" aria-pressed={contentFormat === "short"} className={contentFormat === "short" ? "active" : ""} onClick={() => { setContentFormat("short"); setAspectRatio("9:16"); }}>Short form · 9:16</button>
+                <button type="button" aria-pressed={contentFormat === "short"} className={contentFormat === "short" ? "active" : ""} onClick={() => { clearError("maxDuration"); setContentFormat("short"); setAspectRatio("9:16"); }}>Short form · 9:16</button>
                 <button type="button" aria-pressed={contentFormat === "long"} className={contentFormat === "long" ? "active" : ""} disabled={sourceProfile === "music"} onClick={() => { clearError("maxDuration"); setContentFormat("long"); setAspectRatio("16:9"); }}>Long form · 16:9</button>
               </div>
               <Field label={contentFormat === "long" ? "Scenes requested" : "Clips requested"} hint={batchMode === "high_volume" ? "1–500" : undefined}>

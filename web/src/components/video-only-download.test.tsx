@@ -28,12 +28,16 @@ describe("youtubeId", () => {
   // Keep in step with YOUTUBE_HOSTS in engine/security.py, which matches hosts exactly.
   it.each([
     "https://youtube.com/watch?v=8xEuFQz4E4A", "https://www.youtube.com/watch?v=8xEuFQz4E4A", "https://m.youtube.com/watch?v=8xEuFQz4E4A",
-    "https://music.youtube.com/watch?v=8xEuFQz4E4A", "https://youtu.be/8xEuFQz4E4A", "https://WWW.YouTube.com/shorts/8xEuFQz4E4A",
+    "https://music.youtube.com/watch?v=8xEuFQz4E4A", "https://youtu.be/8xEuFQz4E4A", "https://m.youtube.com/watch?v=8xEuFQz4E4A&list=PLfixture", "https://www.youtube.com:443/watch/?v=8xEuFQz4E4A", "https://WWW.YouTube.com/shorts/8xEuFQz4E4A",
   ])("reads the video id from %s", (url) => expect(youtubeId(url)).toBe("8xEuFQz4E4A"));
 
   it.each([
     "https://www.music.youtube.com/watch?v=8xEuFQz4E4A", "https://www.m.youtube.com/watch?v=8xEuFQz4E4A", "https://www.youtu.be/8xEuFQz4E4A",
     "https://music.youtube.com.example.com/watch?v=8xEuFQz4E4A", "http://www.youtube.com/watch?v=8xEuFQz4E4A",
+    // The same links validate_youtube_url refuses: none of them names exactly one video.
+    "https://www.youtube.com/playlist?list=PLfixture", "https://www.youtube.com/@channel", "https://www.youtube.com/watch", "https://www.youtube.com/watch?v=too-short",
+    "https://www.youtube.com/watch?v=8xEuFQz4E4A&v=KNVr5pHAygI", "https://youtu.be/8xEuFQz4E4A/extra", "https://www.youtube.com/shorts/8xEuFQz4E4A/extra",
+    "https://user:secret@www.youtube.com/watch?v=8xEuFQz4E4A", "https://www.youtube.com:8443/watch?v=8xEuFQz4E4A",
   ])("rejects %s", (url) => expect(youtubeId(url)).toBeNull());
 });
 

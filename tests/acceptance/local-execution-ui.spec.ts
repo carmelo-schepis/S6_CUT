@@ -46,7 +46,7 @@ for (const connected of [false, true]) {
       await expect(hook).toBeEnabled();
       await hook.check();
       await page.getByRole("tab", { name: "YouTube", exact: true }).click();
-      await page.getByRole("textbox", { name: "YouTube URL" }).fill("https://www.youtube.com/watch?v=fixture");
+      await page.getByRole("textbox", { name: "YouTube URL" }).fill("https://www.youtube.com/watch?v=8xEuFQz4E4A");
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
       const directory = process.env.S6_PLAYWRIGHT_ARTIFACTS || ".qa/local-engine-verification/browser";
       await fs.mkdir(directory, { recursive: true });

@@ -162,12 +162,12 @@ test.describe("YouTube creator credit workflow", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: "Create a project" })).toBeVisible();
     await page.getByRole("tab", { name: "YouTube" }).click();
-    await page.getByLabel("YouTube URL").fill("https://www.youtube.com/watch?v=known-creator-fixture");
+    await page.getByLabel("YouTube URL").fill("https://www.youtube.com/watch?v=8xEuFQz4E4A");
     await page.getByRole("button", { name: "Fast", exact: true }).click();
     await page.getByRole("button", { name: /Create \d+ short clips?/ }).click();
     await expect(page.getByRole("heading", { name: "Created YouTube short" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Output viewer" })).toContainText("Source: Known Creator");
-    expect(createBody).toContain("known-creator-fixture");
+    expect(createBody).toContain("8xEuFQz4E4A");
     expect(createBody).toContain("content_format");
 
     const video = page.getByRole("region", { name: "Output viewer" }).locator("video");

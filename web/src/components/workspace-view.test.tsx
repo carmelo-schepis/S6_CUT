@@ -705,6 +705,38 @@ describe("WorkspaceView – output aspect ratio presentation", () => {
     expect(screen.getByText("Output · 1:1")).toBeInTheDocument();
   });
 
+  it("shows a failed or running project's status from the jobs list, with its buttons off until the project loads", async () => {
+    const failed: Job = { ...responsiveJob, state: "failed", error: "The render stopped.", clips: [{ ...responsiveJob.clips[0], state: "failed" }] };
+    let arrive: (job: Job) => void = () => undefined;
+    mockGetJob.mockReturnValue(new Promise<Job>((resolve) => { arrive = resolve; }));
+    const { unmount } = renderView({ knownJob: failed });
+    expect(screen.getByText("Loading project…")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The render stopped.");
+    expect(screen.getByRole("button", { name: "Retry failed work" })).toBeDisabled();
+    await act(async () => arrive(failed));
+    expect(screen.getByRole("button", { name: "Retry failed work" })).toBeEnabled();
+    unmount();
+
+    mockGetJob.mockReturnValue(new Promise(() => undefined));
+    renderView({ knownJob: { ...responsiveJob, state: "active", stageLabel: "Rendering", clips: [] } });
+    expect(screen.getByRole("button", { name: "Pause" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stop & keep" })).toBeDisabled();
+    expect(document.querySelectorAll(".job-strip")).toHaveLength(1);
+    expect(document.querySelector(".processing-state")).toBeInTheDocument();
+  });
+
+  it("holds the viewer's place for a finished clip of a running project, and keeps its counts when the engine is away", async () => {
+    mockGetJob.mockRejectedValue(new Error("engine unavailable"));
+    const score = { hook: 80, coherence: 70, ending: 60, energy: 50, practicalValue: 40, visualPotential: 30, completeness: 90, penalties: 0, llmContribution: null, total: 72, explanation: "A clear opening line." };
+    renderView({ knownJob: { ...responsiveJob, state: "active", stageLabel: "Rendering", clips: [{ ...responsiveJob.clips[0], score }] } });
+    expect(screen.getByText("A clear opening line.")).toBeInTheDocument();
+    expect(screen.getByText("Loading project…")).toBeInTheDocument();
+    expect(document.querySelector(".processing-state")).not.toBeInTheDocument();
+    expect(await screen.findByText("Waiting for the local engine — progress is preserved.")).toBeInTheDocument();
+    expect(screen.getByText("1 planned · 1 ready")).toBeInTheDocument();
+    expect(screen.queryByText("Candidates appear here after local transcription and selection.")).not.toBeInTheDocument();
+  });
+
   it("treats a project without a submitted job as loaded", () => {
     renderView({ project: { ...project, latestJobId: null } });
 
