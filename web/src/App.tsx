@@ -6,7 +6,7 @@ import { JobsView } from "./components/jobs-view";
 import { LibraryView } from "./components/library-view";
 import { ProjectsView } from "./components/projects-view";
 import { SettingsView } from "./components/settings-view";
-import { StatusBadge } from "./components/common";
+import { Message, StatusBadge } from "./components/common";
 import { WorkspaceView } from "./components/workspace-view";
 import { WorkspaceProgressIndicator } from "./components/workspace-progress-indicator";
 import { ShortsEditorView } from "./components/shorts-editor-view";
@@ -315,7 +315,7 @@ export function App() {
     >Skip to main content</a>
     <aside className="app-rail" aria-label="Primary navigation" data-peek={railPeek ? "open" : undefined} onPointerEnter={(event) => { if (event.pointerType === "mouse") startRailPeek(); }} onPointerLeave={endRailPeek} onPointerDownCapture={holdRailForPress} onClickCapture={endRailPeek}>
       <button className="brand-button" onClick={() => setPage("projects")} aria-label="S6_cut Projects">
-        <img src="/app-icon.png" alt="" /><span><span className="brand-accent">S6</span>_cut</span>
+        <img src="/icons/icon-192.png" alt="" /><span><span className="brand-accent">S6</span>_cut</span>
       </button>
       <nav>
         {nav.map((item) => {
@@ -352,7 +352,7 @@ export function App() {
       <div className="app-wallpaper" aria-hidden="true" />
       <header className="topbar">
         <div className="topbar-context">
-          <span className="mobile-brand"><img src="/app-icon.png" alt="" /> <span><span className="brand-accent">S6</span>_cut</span></span>
+          <span className="mobile-brand"><img src="/icons/icon-192.png" alt="" /> <span><span className="brand-accent">S6</span>_cut</span></span>
           {selected && page === "workspace" ? <><span className="muted">Workspace</span><span className="crumb">/</span><strong>{selected.name}</strong></> : page !== "shorts-editor" && <strong>{nav.find((item) => item.id === page)?.name}</strong>}
         </div>
         <div className="topbar-state">
@@ -367,8 +367,8 @@ export function App() {
       {/* One startup indicator for the whole shell, in the same slot the failure
           alert uses — so "connecting" either resolves or turns into an error
           the customer can act on, in one place, at every viewport. */}
-      {!healthChecked && <div className="engine-startup" role="status"><LoaderCircle size={15} className="spin" aria-hidden="true" /> Connecting to the local engine…</div>}
-      {error && <div className="global-alert" role="alert"><strong>Engine unavailable.</strong> {error} <button onClick={() => refresh()}>Retry</button></div>}
+      {!healthChecked && <Message tone="info" className="message-page engine-startup" icon={<LoaderCircle className="spin" aria-hidden="true" />}>Connecting to the local engine…</Message>}
+      {error && <Message className="message-page global-alert">Engine unavailable. {error} <button onClick={() => refresh()}>Retry</button></Message>}
 
       <main id="main-content" tabIndex={-1}>
         {page === "projects" && <ProjectsView onReady={onProjectsReady} health={health} healthChecked={healthChecked} providersLoaded={profilesLoaded} hasSelectedProvider={hasSelectedProvider} selectedProfile={profiles.find((profile) => profile.selected) || null} onConfigureProviders={openProviders} onCreated={onCreated} onSelectLibraryAsset={openLibraryAsset} />}
@@ -376,7 +376,7 @@ export function App() {
         {page === "workspace" && <WorkspaceView key={`${workspaceProject?.id || "none"}:${workspaceProject?.latestJobId || "none"}`} project={workspaceProject} providersLoaded={profilesLoaded} hasSelectedProvider={hasSelectedProvider || Boolean(profiles.find((profile) => profile.selected && isOllamaOn(profile))?.ollamaUrl)} onConfigureProviders={openProviders} onProjectUpdated={refresh} onGoProjects={() => setPage("projects")} />}
         {page === "shorts-editor" && <ShortsEditorView onJobCreated={refresh} />}
         {page === "downloader" && <DownloaderView />}
-        {page === "jobs" && <JobsView jobs={jobs} onRefresh={runJobs} onOpenProject={openProject} onOpenDownloader={() => setPage("downloader")} />}
+        {page === "jobs" && <JobsView jobs={jobs} projects={projects} onRefresh={runJobs} onOpenProject={openProject} onOpenDownloader={() => setPage("downloader")} />}
         {page === "settings" && <SettingsView health={health} onHealthRefresh={refresh} onProfilesChanged={setProfiles} onSkipSetup={() => setPage("projects")} />}
       </main>
     </div>

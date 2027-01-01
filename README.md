@@ -281,14 +281,19 @@ See [docs/TRUENAS_PORTAINER.md](docs/TRUENAS_PORTAINER.md) for dataset layout, S
 ## Local delivery quality
 
 Final renders use one shared local delivery profile: H.264 (`libx264`), `slow`
-preset, CRF 18, `yuv420p`, `+faststart`, and AAC at 192 kbps/48 kHz. Stereo
-sources remain stereo. This increases render time and
+preset with 4 reference frames, CRF 18, `yuv420p`, `+faststart`, and AAC at
+192 kbps/48 kHz. Stereo sources remain stereo. This increases render time and
 file size compared with disposable fast encodes, but avoids unnecessary quality
-loss and keeps outputs broadly browser-compatible.
+loss and keeps outputs broadly browser-compatible. The preset's own 5 reference
+frames would mark a Full HD clip as H.264 level 5.0, which some phones, TVs, and
+upload services refuse.
 
 Portrait, square, and 4:5 renders preserve the complete source frame when a
 centre crop would discard substantial detail. The full-frame foreground is fitted
 with Lanczos scaling over an undarkened, blurred, aspect-cover background.
+Bare parts of that background are encoded at the footage's own quality instead of
+above it, which shortens the render; the footage, captions, credit, and overlays
+keep the full profile.
 Sources close to the target aspect use a simpler high-quality fit/crop. A 1080×1920
 file made from a 360p source is still only 360p detail enlarged to a delivery
 canvas; ordinary scaling cannot recreate missing detail. 1080p or better sources

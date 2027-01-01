@@ -14,7 +14,7 @@ import sqlite3
 import time
 import uuid
 from collections import defaultdict, deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any, AsyncIterator, Literal
@@ -121,13 +121,14 @@ async def lifespan(_: FastAPI):
     else:
         logger.info("Caption fonts resolved: %s", ", ".join(sorted({str(preset["fontname"]) for preset in _SUBTITLE_PRESETS.values()})))
     _prune_orphaned_thumbnails()
-    await manager.start()
-    await video_downloads.start()
-    try:
-        yield
-    finally:
-        await video_downloads.stop()
-        await manager.stop()
+    with closing(db.keep_open()):
+        await manager.start()
+        await video_downloads.start()
+        try:
+            yield
+        finally:
+            await video_downloads.stop()
+            await manager.stop()
 
 
 app = FastAPI(title="S6_cut Media Engine", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
@@ -263,6 +264,7 @@ def public_job(
     *,
     include_caption_downloads: bool = True,
     import_flags: dict[str, tuple[bool, bool]] | None = None,
+    source_durations: dict[str, float] | None = None,
 ) -> Job:
     """Public view of a job.
 
@@ -322,9 +324,12 @@ def public_job(
     # deserializing large private transcripts on list/mobile polling paths.
     if include_caption_downloads:
         result.can_retry_import = can_retry_import(job, db.get_job_private(job.id))
+        source_durations = db.source_durations([job.id])
     elif import_flags is not None and job.id in import_flags:
         has_url, has_music_url = import_flags[job.id]
         result.can_retry_import = can_retry_import(job, {"url": has_url, "music_track_url": has_music_url})
+    if source_durations:
+        result.source_duration_seconds = source_durations.get(job.id)
     return result
 
 
@@ -887,7 +892,8 @@ async def list_jobs() -> list[Job]:
     jobs = db.list_jobs()
     retry_ids = [job.id for job in jobs if job.mode == "clip" and job.state in {"failed", "stalled", "cancelled_kept"}]
     import_flags = db.import_retry_flags(retry_ids)
-    return [public_job(job, include_caption_downloads=False, import_flags=import_flags) for job in jobs]
+    source_durations = db.source_durations([job.id for job in jobs])
+    return [public_job(job, include_caption_downloads=False, import_flags=import_flags, source_durations=source_durations) for job in jobs]
 
 
 @app.get("/api/v1/jobs/{job_id}", response_model=Job)

@@ -29,7 +29,7 @@ test("Projects controls show the wallpaper and retain clear, working selections"
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Create a project" })).toBeVisible();
   const project = page.locator(".projects-page");
-  await expectTranslucent(project.locator(".source-tabs, .segmented, .mode-tabs, .style-card"));
+  await expectTranslucent(project.locator(".source-tabs, .segmented, .mode-tabs"));
   await expectTranslucent(project.locator(".source-tabs .active, .segmented .active, .mode-tabs .active"));
 
   await page.getByRole("tab", { name: "YouTube", exact: true }).click();
@@ -49,8 +49,6 @@ test("Projects controls show the wallpaper and retain clear, working selections"
     const button = styles.getByRole("button", { name: new RegExp(`^${title}`) });
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
-    await expect(button.locator(".style-card-check")).toBeVisible();
-    await expectTranslucent(styles.locator(".style-card"));
   }
   const unselected = styles.getByRole("button", { name: /^Funny/ });
   await unselected.hover();
@@ -79,6 +77,6 @@ test("Projects controls show the wallpaper and retain clear, working selections"
   await expect(page.getByRole("button", { name: /Create 37 short clips/ })).toBeEnabled();
   await page.getByRole("button", { name: "Standard · up to 30", exact: true }).click();
   await expect(project.locator(".count-control strong")).toHaveText("30");
-  await expectTranslucent(project.locator(".source-tabs, .segmented, .mode-tabs, .style-card"));
+  await expectTranslucent(project.locator(".source-tabs, .segmented, .mode-tabs"));
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", page.viewportSize()!.width);
 });

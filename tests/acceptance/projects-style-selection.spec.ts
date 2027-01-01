@@ -18,13 +18,14 @@ test("editorial style cards clearly mark exactly one selection by mouse and keyb
     await button.press("Enter");
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(group.locator('[aria-pressed="true"]')).toHaveCount(1);
-    await expect(button.locator(".style-card-check")).toBeVisible();
     const appearances = await cards.evaluateAll((elements) => elements.map((element) => {
-      const style = getComputedStyle(element);
+      // The round mark before the name fills with a tick; the choice itself stays open.
+      const mark = getComputedStyle(element.querySelector("strong")!, "::before");
       return {
         selected: element.getAttribute("aria-pressed") === "true",
-        border: style.borderColor,
-        background: style.backgroundColor,
+        border: mark.borderColor,
+        background: mark.backgroundColor,
+        tick: mark.backgroundImage,
         overflow: element.scrollWidth > element.clientWidth,
       };
     }));
@@ -32,6 +33,8 @@ test("editorial style cards clearly mark exactly one selection by mouse and keyb
     const unselected = appearances.find((item) => !item.selected)!;
     expect(selected.border).not.toBe(unselected.border);
     expect(selected.background).not.toBe(unselected.background);
+    expect(selected.tick).not.toBe("none");
+    expect(unselected.tick).toBe("none");
     expect(appearances.every((item) => !item.overflow)).toBe(true);
   }
 

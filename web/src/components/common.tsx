@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState, type ButtonHTMLAttributes, type PropsWithChildren, type ReactNode } from "react";
-import { AlertTriangle, Check, LoaderCircle, WifiOff, XCircle } from "lucide-react";
-import { groupWarnings } from "../status-format";
+import { useCallback, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type PropsWithChildren, type ReactNode } from "react";
+import { AlertTriangle, Check, Info, LoaderCircle, WifiOff, XCircle } from "lucide-react";
+import { groupWarnings, isRoutineNote } from "../status-format";
 import type { ContentFormat, JobState } from "../types";
 
 export { formatBytes, formatSeconds, sentenceCase } from "../status-format";
@@ -41,7 +41,7 @@ export function EmptyState({ icon, title, children, action, headingLevel = 2 }: 
 }
 
 export function Progress({ value, label, indeterminate = false }: { value: number; label: string; indeterminate?: boolean }) {
-  return <div className={`progress-wrap${indeterminate ? " indeterminate" : ""}`} role="progressbar" aria-label={indeterminate ? `${label}: percentage unavailable` : `${label}: ${Math.round(value)}%`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={indeterminate ? undefined : Math.round(value)}>
+  return <div className={`progress-wrap${indeterminate ? " indeterminate" : ""}`} role="progressbar" aria-label={indeterminate ? `${label}: percentage unavailable` : `${label}: ${Math.round(value)}%`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={indeterminate ? undefined : Math.round(value)} aria-valuetext={indeterminate ? undefined : `${Math.round(value)}%`}>
     <div className="progress-track"><span style={indeterminate ? undefined : { width: `${Math.max(0, Math.min(100, value))}%` }} /></div>
     <span>{indeterminate ? "—" : `${Math.round(value)}%`}</span>
   </div>;
@@ -114,9 +114,10 @@ export function WarningList({ warnings, label = "Processing notes" }: { warnings
   if (!groups.length) return null;
   const visible = expanded ? groups : groups.slice(0, 3);
   const hidden = groups.length - visible.length;
-  return <section className="notice-panel" aria-label={label}>
+  const routine = groups.every((group) => isRoutineNote(group.message));
+  return <section className={`notice-panel ${routine ? "routine" : ""}`} aria-label={label}>
     <div className="notice-panel-head">
-      <AlertTriangle size={13} aria-hidden="true" />
+      {routine ? <Info size={13} aria-hidden="true" /> : <AlertTriangle size={13} aria-hidden="true" />}
       <strong>{label}</strong>
       <span className="notice-count">{groups.length}</span>
     </div>
@@ -144,6 +145,23 @@ export function FieldGroup({ title, hint, children, columns = 1, headingLevel = 
     <div className="field-group-head"><Heading>{title}</Heading>{hint && <p className="field-group-hint">{hint}</p>}</div>
     <div className={columns === 2 ? "field-group-body two-up" : "field-group-body"}>{children}</div>
   </section>;
+}
+
+/**
+ * Everything the app tells you about its own state: a mark, the words, then what
+ * you can do about it. The words and the actions share one column, so at any
+ * width they wrap under each other and never under the mark.
+ */
+export function Message({ tone = "error", icon, title, actions, className = "", children, ...props }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
+  tone?: "error" | "warning" | "success" | "info"; icon?: ReactNode; title?: ReactNode; actions?: ReactNode;
+}) {
+  return <div className={`message message-${tone} ${className}`.trim()} role={tone === "error" ? "alert" : "status"} {...props}>
+    {icon ?? <AlertTriangle aria-hidden="true" />}
+    <div className="message-body">
+      <div className="message-text">{title && <strong>{title}</strong>}{children && <span>{children}</span>}</div>
+      {actions && <div className="message-actions">{actions}</div>}
+    </div>
+  </div>;
 }
 
 /** Neutral placeholder shown while first data is still loading. */

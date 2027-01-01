@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LibraryAsset } from "../types";
+import { Message } from "./common";
 
 export type PreviewableAsset = Pick<LibraryAsset, "id" | "title" | "mediaType" | "previewUrl">;
 
@@ -16,8 +17,26 @@ export function VideoPreviewDialog({ asset, opener, onClose, onMediaError, child
   // on window focus, on a cross-tab signal, or when a background render
   // publishes a clip — which would otherwise reset playback mid-watch.
   const onCloseRef = useRef(onClose);
+  const heading = `${asset.title} ${asset.mediaType.startsWith("video/") ? "video preview" : "details"}`;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [headingScrolls, setHeadingScrolls] = useState(false);
   const openerRef = useRef(opener);
   useEffect(() => { onCloseRef.current = onClose; openerRef.current = opener; });
+
+  // A title longer than its three lines is a Tab stop, so the keyboard can scroll it.
+  // Otherwise it stays focusable (-1): a window made wider must not drop its focus onto the page.
+  useEffect(() => {
+    const element = headingRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setHeadingScrolls(element.scrollHeight > element.clientHeight + 1));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [heading]);
+
+  // The button that started the video is gone once it plays, so the video takes its focus.
+  useEffect(() => {
+    if (playing && document.activeElement === document.body) videoRef.current?.focus({ preventScroll: true });
+  }, [playing]);
 
   useLayoutEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -36,7 +55,9 @@ export function VideoPreviewDialog({ asset, opener, onClose, onMediaError, child
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable.at(-1) || first;
-      if (event.shiftKey && document.activeElement === first) {
+      // The title is not a stop while it fits, but can still hold focus.
+      const outside = !focusable.includes(document.activeElement as HTMLElement);
+      if (event.shiftKey && (outside || document.activeElement === first)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -81,7 +102,7 @@ export function VideoPreviewDialog({ asset, opener, onClose, onMediaError, child
       onClick={(event) => event.stopPropagation()}
     >
       <div className="video-preview-header">
-        <h2 id={`video-preview-title-${asset.id}`}>{asset.title} {asset.mediaType.startsWith("video/") ? "video preview" : "details"}</h2>
+        <h2 id={`video-preview-title-${asset.id}`} ref={headingRef} tabIndex={headingScrolls ? 0 : -1} title={heading}>{heading}</h2>
         <button ref={closeRef} className="icon-button video-preview-close" type="button" aria-label="Close video preview" onClick={onClose}>×</button>
       </div>
       <div className="asset-preview-body">
@@ -95,14 +116,15 @@ export function VideoPreviewDialog({ asset, opener, onClose, onMediaError, child
           preload="metadata"
           onPlay={() => { setPlaying(true); setHasPlayed(true); }}
           onPause={() => setPlaying(false)}
+          onLoadedMetadata={() => setError(null)}
           onEnded={() => { setPlaying(false); setHasPlayed(true); }}
           onError={() => { setPlaying(false); setError("This video preview could not be loaded."); onMediaError?.(); }}
         />
         {!playing && <button className="video-preview-play" type="button" aria-label={hasPlayed ? "Replay video" : "Play video"} onClick={() => void play()}>{hasPlayed ? "Replay video" : "Play video"}</button>}
+        {error && <Message className="video-preview-error">{error}</Message>}
       </div>}
       {children}
       </div>
-      {error && <p className="video-preview-error" role="alert">{error}</p>}
     </section>
   </div>;
 }

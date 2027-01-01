@@ -41,6 +41,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._lock = threading.RLock()
+        self._source_durations: dict[str, float] = {}
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -49,6 +50,19 @@ class Database:
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=30000")
+        return connection
+
+    def keep_open(self) -> sqlite3.Connection:
+        """Return an idle connection for the engine to hold while it runs.
+
+        Every operation opens and closes its own connection. Whenever that was the
+        only one, SQLite checkpointed and deleted the WAL on close, so each save
+        cost several disk syncs instead of one. The caller closes this connection,
+        which folds the WAL back into the database file.
+        """
+        connection = self._connect()
+        # The first read takes the shared lock that tells SQLite the WAL is in use.
+        connection.execute("SELECT 1 FROM schema_migrations LIMIT 1").fetchone()
         return connection
 
     def _initialize(self) -> None:
@@ -507,6 +521,26 @@ class Database:
                 for row in rows:
                     results[row["id"]] = (bool(row["has_url"]), bool(row["has_music_url"]))
         return results
+
+    def source_durations(self, job_ids: list[str]) -> dict[str, float]:
+        """Return each job's source length in seconds, once its source has been probed.
+
+        Reading one makes SQLite parse the job's whole private payload, transcript
+        included, and a probed length does not change, so each is read once.
+        """
+        unread = [job_id for job_id in job_ids if job_id not in self._source_durations]
+        if unread:
+            with self._connect() as db:
+                for offset in range(0, len(unread), 500):
+                    chunk = unread[offset:offset + 500]
+                    marks = ",".join("?" for _ in chunk)
+                    rows = db.execute(
+                        f"SELECT id, CASE WHEN json_valid(private_payload) THEN json_extract(private_payload, '$.source_metadata.duration') END AS seconds "
+                        f"FROM jobs WHERE id IN ({marks})",
+                        chunk,
+                    ).fetchall()
+                    self._source_durations.update({row["id"]: float(row["seconds"]) for row in rows if isinstance(row["seconds"], (int, float)) and row["seconds"] > 0})
+        return {job_id: self._source_durations[job_id] for job_id in job_ids if job_id in self._source_durations}
 
     def list_jobs(self, states: tuple[str, ...] | None = None) -> list[Job]:
         with self._connect() as db:

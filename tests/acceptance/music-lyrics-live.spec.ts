@@ -54,7 +54,7 @@ test("local Music lyrics match a private timed reference and render a playable c
   const count = page.locator(".count-control strong");
   while (Number(await count.textContent()) > 1) await page.getByRole("button", { name: "Fewer clips", exact: true }).click();
   await page.getByRole("button", { name: "Smart", exact: true }).click();
-  await page.getByRole("button", { name: "Music / sung vocals", exact: true }).click();
+  await page.getByRole("button", { name: "Music mode: Music / sung vocals", exact: true }).click();
   await page.getByLabel("YouTube song URL").fill(songUrl!);
   await page.getByRole("button", { name: "Advanced controls" }).click();
   await page.getByLabel("Minimum seconds").fill("8");

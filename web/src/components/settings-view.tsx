@@ -4,7 +4,7 @@ import { deleteProfile, duplicateProfile, listOpenRouterModels, listProfiles, pu
 import { emitLibraryChanged } from "../library-sync";
 import type { Health, LibraryPurgeResult, OpenRouterModel, ProviderProfile } from "../types";
 import { isOllamaOn, isOpenRouterOn } from "../types";
-import { Button, Field, PageHeader, StatusBadge } from "./common";
+import { Button, Field, Message, PageHeader, StatusBadge } from "./common";
 import { OllamaFields, OpenRouterFields, ProviderBox } from "./provider-boxes";
 
 export function SettingsView({ health, onHealthRefresh, onProfilesChanged, onSkipSetup = () => undefined }: { health: Health | null; onHealthRefresh: () => Promise<void>; onProfilesChanged?: (profiles: ProviderProfile[]) => void; onSkipSetup?: () => void }) {
@@ -94,7 +94,7 @@ export function SettingsView({ health, onHealthRefresh, onProfilesChanged, onSki
   };
 
   return <><div className="page settings-page"><PageHeader title="Settings" actions={<Button variant="primary" onClick={() => { setSetupDismissed(false); setEditing("new"); }}><Plus size={15} /> New profile</Button>} />
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <Message>{error}</Message>}
     <div className="settings-grid"><div className="settings-column">
       <section className="settings-card profiles-card" id="provider-profiles"><div className="settings-card-head"><div><KeyRound size={18} /><div><h2>Text providers</h2><p>Configure OpenRouter or your own Ollama server. Choose a provider for each job on Projects.</p></div></div><div className="profile-head-actions"><StatusBadge state={profiles.some((profile) => profile.selected) ? "local" : "fallback"} label={profiles.length ? `${profiles.length} saved` : "Local modes only"} />{profiles.length > 0 && <Button onClick={() => { setSetupDismissed(false); setEditing("new"); }}><Plus size={13} /> Add profile</Button>}</div></div>
         {showSetupForm && <ProfileForm initial={editing === "new" || editing === null ? undefined : editing} onUseFastLocal={onSkipSetup} onCancel={() => { setEditing(null); if (!profiles.length) setSetupDismissed(true); }} onSaved={() => { setEditing(null); void load(); }} />}
