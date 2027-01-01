@@ -321,8 +321,8 @@ export function WorkspaceView({ project, knownJob, providersLoaded = true, hasSe
   )), [boardFilter, job]);
   // Read the publication snapshot, not merely source kind: this prevents old
   // uncredited clips from being presented as if their bytes carried credit.
-  // Until the project is here the toolbar is laid out for the cut it will open
-  // on, so it wraps the same way before and after.
+  // Until the project is here the toolbar and the viewer are laid out for the
+  // cut it will open on, so they keep their size before and after.
   const toolbarClip = selectedClip ?? (job ? null : knownJob?.clips.find((clip) => clip.state === "complete"));
   const creatorCredit = toolbarClip?.creatorCredit || null;
   const selectedPreviewUrl = selectedClip?.previewUrl || selectedClip?.downloadUrl;
@@ -472,9 +472,9 @@ export function WorkspaceView({ project, knownJob, providersLoaded = true, hasSe
   // linked asset aspectRatio covers older records whose Clip lacks dimensions.
   const outputAspectRatio = resolveOutputAspectRatio(
     selectedOutputAsset?.aspectRatio,
-    selectedClip?.width ?? selectedOutputAsset?.width,
-    selectedClip?.height ?? selectedOutputAsset?.height,
-    job?.contentFormat ?? project?.contentFormat,
+    toolbarClip?.width ?? selectedOutputAsset?.width,
+    toolbarClip?.height ?? selectedOutputAsset?.height,
+    (job ?? knownJob)?.contentFormat ?? project?.contentFormat,
   );
   const [viewerAspectWidth, viewerAspectHeight] = outputAspectDimensions[outputAspectRatio];
   const outputRatio = viewerAspectWidth / viewerAspectHeight;

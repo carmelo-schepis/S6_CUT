@@ -697,6 +697,14 @@ describe("WorkspaceView – output aspect ratio presentation", () => {
     expect(screen.queryByText("Loading project…")).not.toBeInTheDocument();
   });
 
+  it("gives the viewer the output shape the jobs list already has while the full job loads", () => {
+    mockGetJob.mockReturnValue(new Promise(() => undefined));
+    renderView({ knownJob: { ...responsiveJob, clips: [{ ...responsiveJob.clips[0], width: 1080, height: 1080 }] } });
+
+    expect(screen.getByText("Loading project…")).toBeInTheDocument();
+    expect(screen.getByText("Output · 1:1")).toBeInTheDocument();
+  });
+
   it("treats a project without a submitted job as loaded", () => {
     renderView({ project: { ...project, latestJobId: null } });
 
