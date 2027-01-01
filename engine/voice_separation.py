@@ -316,10 +316,16 @@ def _validate_output(path: Path, expected_frames: int, channels: int, ffprobe: s
                 raise VoiceSeparationError(
                     f"Generated voice stem sample count mismatch: expected {expected_frames}, got {wav.getnframes()}"
                 )
+            decoded_frames = 0
             while block := wav.readframes(_READ_FRAMES):
                 values = np.frombuffer(block, dtype="<i2")
                 if values.size == 0:
                     raise VoiceSeparationError("Generated voice stem contains an empty/corrupt PCM block")
+                decoded_frames += values.size // channels
+            if decoded_frames != expected_frames:
+                raise VoiceSeparationError(
+                    f"Generated voice stem PCM data is truncated: expected {expected_frames} frames, got {decoded_frames}"
+                )
     except (wave.Error, EOFError, OSError) as exc:
         raise VoiceSeparationError(f"Generated voice stem is not a valid WAV: {exc}") from exc
     command = [ffprobe, "-v", "error", "-show_entries", "stream=codec_name,duration,sample_rate,channels", "-of", "json", str(path)]
