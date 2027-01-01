@@ -104,7 +104,7 @@ describe("Workspace project selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Projects" }));
     fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
     fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), {
-      target: { value: "https://www.youtube.com/watch?v=queued-fixture" },
+      target: { value: "https://www.youtube.com/watch?v=8xEuFQz4E4A" },
     });
     holdJobsPoll = true;
     fireEvent.click(screen.getByRole("button", { name: "Create 5 short clips" }));
@@ -112,7 +112,7 @@ describe("Workspace project selection", () => {
     await waitFor(() => expect(mockCreateClipJob).toHaveBeenCalledTimes(1));
     // Keep the post-create /jobs response pending: the result must come from
     // the active identity already present in the prior authoritative snapshot.
-    expect(document.querySelector(".topbar-context")).toHaveTextContent(activeProject.name);
+    await waitFor(() => expect(document.querySelector(".topbar-context")).toHaveTextContent(activeProject.name));
     await waitFor(() => expect(mockGetJob.mock.calls.at(-1)?.[0]).toBe("active-job"));
     expect(mockGetJob).not.toHaveBeenCalledWith("new-queue-job");
 

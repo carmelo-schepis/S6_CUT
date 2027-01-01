@@ -377,6 +377,37 @@ for (const credit of [null, "@creator"]) test(`opening a project ${credit ? "wit
   }
 });
 
+for (const [state, clipState] of [["active", "queued"], ["active", "complete"], ["failed", "failed"]]) test(`opening a project that is ${state} with its first clip ${clipState} moves nothing down once its details arrive`, async ({ page }) => {
+  const at = "2026-01-01T00:00:00Z";
+  const score = { hook: 80, coherence: 70, ending: 60, energy: 50, practicalValue: 40, visualPotential: 30, completeness: 90, penalties: 0, llmContribution: null, total: 72, explanation: "Opens on a clear line and ends on a finished thought." };
+  await page.route(/\/api\/v1\/jobs(\/[^/?]+(\/events)?)?$/, async (route) => {
+    const url = route.request().url();
+    if (url.endsWith("/events")) return; // Left unanswered: the details come from the job itself.
+    const response = await route.fetch();
+    const change = (job: { clips: object[] }) => ({ ...job, state, stageLabel: "Rendering clips", progress: 60, error: state === "failed" ? "The render stopped before it finished." : null,
+      clips: job.clips.map((clip, index) => ({ ...clip, score, state: index ? "queued" : clipState })),
+      steps: [{ id: "source", label: "Source received", status: "complete", startedAt: at, completedAt: at }, { id: "render", label: "Clips rendered", status: state, startedAt: at, completedAt: state === "failed" ? at : null }] });
+    const body = await response.json();
+    if (!url.endsWith("/jobs")) await new Promise((resolve) => setTimeout(resolve, 700));
+    await route.fulfill({ response, json: Array.isArray(body) ? body.map(change) : change(body) });
+  });
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#startup-screen")).toHaveCount(0);
+    await open(page, "Jobs");
+    const row = page.locator("[data-job-id]").getByRole("button", { name: "Open", exact: true });
+    test.skip(await row.count() === 0, "needs a project");
+    await row.last().click();
+    await expect(page.locator(".workspace-grid[aria-busy]")).toBeVisible();
+    const top = () => page.evaluate(() => [".workspace-grid", ".viewer-stage", ".board-panel"].map((part) => Math.round(document.querySelector(part)!.getBoundingClientRect().top + scrollY)));
+    const before = await top();
+    await expect(page.locator(".clip-tile").first()).toBeVisible();
+    await expect(page.locator(".workspace-grid[aria-busy]")).toHaveCount(0);
+    expect(await top(), `at ${width}px`).toEqual(before);
+  }
+});
+
 test("the viewer's controls stay in their own column at every width", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#startup-screen")).toHaveCount(0);
