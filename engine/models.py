@@ -543,8 +543,8 @@ class ShortsJobInput(ApiModel):
     burn_subtitles: bool = True
     embed_subtitles: bool = False
     asset_id: str = Field(min_length=1, max_length=200)
-    start: float = Field(ge=0)
-    end: float | None = Field(default=None, gt=0)
+    start: float = Field(ge=0, strict=True)
+    end: float | None = Field(default=None, gt=0, strict=True)
     aspect_ratio: Literal["9:16", "16:9", "1:1", "4:5"] = "9:16"
     library_folder_id: str = UNSORTED_LIBRARY_FOLDER_ID
     subscribe_animation: SubscribeAnimationConfig = Field(default_factory=SubscribeAnimationConfig)

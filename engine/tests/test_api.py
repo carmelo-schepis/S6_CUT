@@ -458,6 +458,11 @@ def test_shorts_library_request_persists_animation_configuration(monkeypatch, tm
     assert saved["private"]["subscribe_animation"] == {"version": 1, "enabled": True, "short_form_lead_seconds": 5}
 
 
+def test_shorts_json_rejects_boolean_trim_values() -> None:
+    response = client.post("/api/v1/jobs/shorts", json={"assetId": "unused", "start": True})
+    assert response.status_code == 422
+
+
 def test_music_upload_accepts_requested_count_beyond_source_capacity(monkeypatch, tmp_path: Path) -> None:
     from engine import app as app_module
 
