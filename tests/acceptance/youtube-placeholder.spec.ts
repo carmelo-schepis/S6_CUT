@@ -2,6 +2,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
+// --text-muted, the one grey every field example uses.
+const muted = "rgb(163, 163, 163)";
 const artifacts = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../test-artifacts/youtube-placeholder");
 
 for (const viewport of [
@@ -19,11 +21,11 @@ for (const viewport of [
     await expect(field).toHaveValue("");
     await expect(field).toBeVisible();
     await expect(field).toHaveCSS("color", "rgb(255, 255, 255)");
-    await expect.poll(() => field.evaluate((element) => getComputedStyle(element, "::placeholder").color)).toBe("rgba(255, 255, 255, 0.45)");
+    await expect.poll(() => field.evaluate((element) => getComputedStyle(element, "::placeholder").color)).toBe(muted);
 
     await page.screenshot({ path: path.join(artifacts, `${viewport.name}.png`), fullPage: true });
     await field.fill("https://www.youtube.com/watch?v=abc123");
     await expect(field).toHaveValue("https://www.youtube.com/watch?v=abc123");
-    await expect.poll(() => field.evaluate((element) => getComputedStyle(element, "::placeholder").color)).toBe("rgba(255, 255, 255, 0.45)");
+    await expect.poll(() => field.evaluate((element) => getComputedStyle(element, "::placeholder").color)).toBe(muted);
   });
 }

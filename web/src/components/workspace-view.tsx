@@ -86,7 +86,7 @@ function ClipThumb({ clip }: { clip: Clip }) {
   );
 }
 
-export function WorkspaceView({ project, providersLoaded = true, hasSelectedProvider = true, onConfigureProviders = () => undefined, onProjectUpdated, onGoProjects }: { project: Project | null; providersLoaded?: boolean; hasSelectedProvider?: boolean; onConfigureProviders?: () => void; onProjectUpdated: () => Promise<void>; onGoProjects: () => void }) {
+export function WorkspaceView({ project, knownJob, providersLoaded = true, hasSelectedProvider = true, onConfigureProviders = () => undefined, onProjectUpdated, onGoProjects }: { project: Project | null; knownJob?: Job; providersLoaded?: boolean; hasSelectedProvider?: boolean; onConfigureProviders?: () => void; onProjectUpdated: () => Promise<void>; onGoProjects: () => void }) {
   const [loadedJob, setLoadedJob] = useState<Job | null>(null);
   // Project navigation can render before this component's next job request
   // resolves. Never expose a prior project's clips or preview in that gap.
@@ -321,7 +321,10 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
   )), [boardFilter, job]);
   // Read the publication snapshot, not merely source kind: this prevents old
   // uncredited clips from being presented as if their bytes carried credit.
-  const creatorCredit = selectedClip?.creatorCredit || null;
+  // Until the project is here the toolbar is laid out for the cut it will open
+  // on, so it wraps the same way before and after.
+  const toolbarClip = selectedClip ?? (job ? null : knownJob?.clips.find((clip) => clip.state === "complete"));
+  const creatorCredit = toolbarClip?.creatorCredit || null;
   const selectedPreviewUrl = selectedClip?.previewUrl || selectedClip?.downloadUrl;
   const selectedMediaIdentity = selectedClip?.state === "complete" && selectedPreviewUrl
     ? `${selectedClip.id}:${selectedClip.blobId || selectedClip.outputName || selectedPreviewUrl.split("?")[0]}`
@@ -666,7 +669,8 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
     {project.mode === "clip" && job?.state === "stalled" && <Message className="failure-strip" title={job.stage === "music_track" ? "Background song download stalled" : "YouTube download stalled"} actions={job.canRetryImport && <Button disabled={busy} onClick={() => act("retry-import")}><RefreshCw size={14} /> Retry import</Button>}>{job.downloadProgress?.message || "No bytes arrived during the configured inactivity window. The retained partial download is safe to retry."}</Message>}
     {project.mode === "clip" && job?.canRetryImport && job.state === "cancelled_kept" && <Message tone="warning" className="warning-strip" actions={<Button disabled={busy} onClick={() => act("retry-import")}><RefreshCw size={14} /> Retry import</Button>}>{job.downloadProgress ? `Stopped with partial YouTube download retained (${formatBytes(job.downloadProgress.downloadedBytes)}). Retry import to resume it.` : "YouTube import stopped before the download began. Retry import to start it."}</Message>}
     {!job?.steps.length && band}
-    {job && job.warnings.length > 0 && <WarningList warnings={job.warnings} />}
+    {/* The jobs list already holds the notes, so they stand here before the project loads and push nothing down. */}
+    <WarningList warnings={(job ?? knownJob)?.warnings ?? []} />
 
     {/* A long-form project renders a landscape video, not a short, so the
         panel names the work it is actually reporting on. */}
@@ -699,7 +703,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
       </aside>
 
       <section className="viewer-panel panel" aria-label="Output viewer">
-        <div className="viewer-toolbar"><span>Output · {outputAspectRatio}</span>{creatorCredit && <span className="viewer-credit" role="note">{creatorCredit}</span>}{selectedClip?.state === "complete" && job && <Button disabled={regeneratingSourceOnly || !["complete", "partial", "failed", "cancelled_kept"].includes(job.state)} onClick={() => void createSourceOnlyVersion()}>{regeneratingSourceOnly ? "Creating…" : "Create source-only version"}</Button>}<div><IconButton label="Toggle safe areas" aria-pressed={safeAreasVisible} onClick={() => setSafeAreasVisible((value) => !value)}><Eye size={15} /></IconButton><IconButton label={previewMuted ? "Unmute preview" : "Mute preview"} aria-pressed={previewMuted} onClick={() => { const player = playerRef.current; if (player) player.muted = !player.muted; setPreviewMuted((value) => !value); }}><Volume2 size={15} /></IconButton></div></div>
+        <div className="viewer-toolbar"><span>Output · {outputAspectRatio}</span>{creatorCredit && <span className="viewer-credit" role="note">{creatorCredit}</span>}{toolbarClip?.state === "complete" && <Button className={job ? undefined : "viewer-action-pending"} disabled={!job || regeneratingSourceOnly || !["complete", "partial", "failed", "cancelled_kept"].includes(job.state)} onClick={() => void createSourceOnlyVersion()}>{regeneratingSourceOnly ? "Creating…" : "Create source-only version"}</Button>}<div><IconButton label="Toggle safe areas" aria-pressed={safeAreasVisible} onClick={() => setSafeAreasVisible((value) => !value)}><Eye size={15} /></IconButton><IconButton label={previewMuted ? "Unmute preview" : "Mute preview"} aria-pressed={previewMuted} onClick={() => { const player = playerRef.current; if (player) player.muted = !player.muted; setPreviewMuted((value) => !value); }}><Volume2 size={15} /></IconButton></div></div>
         <div className="viewer-stage">
           <div className={`viewer-frame ${project.mode} ${safeAreasVisible ? "show-safe-areas" : ""}`} style={viewerFrameStyle} data-output-aspect-ratio={outputAspectRatio}>
             {activePreviewSource ? <><video
