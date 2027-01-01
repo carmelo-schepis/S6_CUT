@@ -63,6 +63,12 @@ def test_caption_qa_rejects_boolean_timestamps_and_duration() -> None:
         assert any(issue["code"] == code and issue["severity"] == "error" for issue in issues)
 
 
+def test_caption_qa_rejects_boolean_confidence() -> None:
+    for confidence in (True, False):
+        issues = qa_cues([_cue(confidence=confidence)], 2)
+        assert any(issue["code"] == "low_confidence" for issue in issues)
+
+
 def test_caption_qa_ignores_out_of_range_end_when_tracking_overlap() -> None:
     """A cue past clip duration must not inflate the overlap tracker for later cues."""
     cues = [
