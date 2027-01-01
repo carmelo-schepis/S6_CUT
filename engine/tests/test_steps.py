@@ -338,6 +338,38 @@ def test_render_item_increments_after_each_validated_output(monkeypatch: pytest.
     assert (render_step.current_item, render_step.total_items) == (3, 3)
 
 
+@pytest.mark.parametrize(("mode", "adapter", "noun"), [("fast", "engine.media.render_fast_clip", "fast cut"), ("smart", "engine.jobs.render_clip", "clip")])
+def test_saved_job_names_the_clip_being_rendered(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str, adapter: str, noun: str) -> None:
+    test_db, test_manager = _cluster(tmp_path)
+    monkeypatch.setattr("engine.jobs.probe", _fake_probe)
+    monkeypatch.setattr(media_module, "plan_fast_windows", _fake_plan)
+    monkeypatch.setattr(media_module, "transcribe", _fake_transcribe)
+    monkeypatch.setattr(media_module, "extract_audio_16k", _fake_extract)
+    monkeypatch.setattr("engine.jobs.select_candidates", _fake_select)
+    source = tmp_path / "label.mp4"
+    source.write_bytes(b"fake")
+    _clip_job(test_db, "label-job", "label-proj", mode=mode, source=source, count=3)
+    seen: list[tuple[str, list[str], str | None, int | None]] = []
+
+    def render(_source: Path, output: Path, **_: Any) -> None:
+        # What a page polling the engine sees while this clip renders.
+        saved = test_db.get_job("label-job")
+        step = next(item for item in saved.steps if item.status == "active")
+        seen.append((saved.stage_label, [clip.state for clip in saved.clips], step.detail, step.current_item))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ok")
+
+    monkeypatch.setattr(adapter, render)
+    test_manager._process("label-job")
+
+    assert seen == [
+        (f"Rendering {noun} 1 of 3", ["rendering", "queued", "queued"], f"Rendering {noun} 1 of 3", None),
+        (f"Rendering {noun} 2 of 3", ["complete", "rendering", "queued"], f"Rendering {noun} 2 of 3", 1),
+        (f"Rendering {noun} 3 of 3", ["complete", "complete", "rendering"], f"Rendering {noun} 3 of 3", 2),
+    ]
+    assert test_db.get_job("label-job").state == "complete"
+
+
 def test_partial_checklist_keeps_successes_and_detail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     test_db, test_manager = _cluster(tmp_path)
     monkeypatch.setattr("engine.jobs.probe", _fake_probe)

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Film, FolderOpen, RefreshCw, Search } from "lucide-react";
 import { listFolders, listRecentClips, readableError } from "../api";
 import { bindRevalidationOnFocus, createBoundedRevalidation, onLibraryChanged } from "../library-sync";
 import type { LibraryAsset, LibraryFolder } from "../types";
-import { Button, EmptyState } from "./common";
-import { LazyVideoThumbnail } from "./lazy-video-thumbnail";
+import { Button, EmptyState, Message } from "./common";
+import { StillOrVideo } from "./lazy-video-thumbnail";
 import { VideoPreviewDialog } from "./video-preview-dialog";
 
 const PAGE_SIZE = 12;
@@ -148,19 +148,19 @@ export function RecentClips({ onSelectAsset, onReady }: { onReady?: (ready: bool
         <button type="button" onClick={() => signalRefresh.current()} disabled={loading}>Refresh</button>
       </div>
     </div>
-    {error && <div className="library-error" role="alert"><strong>{error}</strong><Button onClick={() => void load()}><RefreshCw size={14} /> Retry</Button></div>}
+    {error && <Message className="library-error" actions={<Button onClick={() => void load()}><RefreshCw size={14} /> Retry</Button>}>{error}</Message>}
     {items.length ? <>
       <div className="recent-clip-grid">
-        {items.map((asset) => <article className="recent-clip-card" data-asset-id={asset.id} key={asset.id}>
+        {items.map((asset) => <article className={`recent-clip-card ${asset.width && asset.height && asset.width / asset.height > .6 ? "wide" : ""}`} data-asset-id={asset.id} key={asset.id} style={{ "--output-ratio": asset.width && asset.height ? asset.width / asset.height : 9 / 16, "--still": asset.thumbnailUrl ? `url("${asset.thumbnailUrl}")` : "none" } as CSSProperties}>
           <button className="recent-clip-preview" type="button" aria-label={`Preview ${asset.title}`} onClick={(event) => void openPreview(asset, event.currentTarget)}>
             {asset.mediaType.startsWith("video/") && asset.previewUrl
-              ? <LazyVideoThumbnail key={`${asset.id}:${asset.previewUrl}`} className="recent-clip-thumb" src={asset.previewUrl} onError={() => void latestLoad.current(page, submittedSearch, true)}><span><Film size={24} /></span></LazyVideoThumbnail>
+              ? <StillOrVideo key={`${asset.id}:${asset.previewUrl}`} className="recent-clip-thumb" src={asset.previewUrl} thumbnailSrc={asset.thumbnailUrl} label="" onError={() => void latestLoad.current(page, submittedSearch, true)}><span><Film size={24} /></span></StillOrVideo>
               : <div className="recent-clip-thumb recent-clip-placeholder"><Film size={24} /></div>}
           </button>
           <div className="recent-clip-content">
             <strong title={asset.title}>{asset.title}</strong>
-            <span>{durationLabel(asset.durationSeconds)} · {asset.width && asset.height ? `${asset.width} × ${asset.height}` : "Dimensions unavailable"}</span>
-            <span className="recent-clip-folder"><FolderOpen size={13} aria-hidden="true" />{folderName(asset)}</span>
+            <span className="recent-clip-facts"><span>{durationLabel(asset.durationSeconds)}</span><span className="sr-only"> · </span><span>{asset.width && asset.height ? `${asset.width}\u00a0×\u00a0${asset.height}` : "Dimensions unavailable"}</span></span>
+            <span className="recent-clip-folder" title={folderName(asset)}><FolderOpen size={13} aria-hidden="true" /><span>{folderName(asset)}</span></span>
             <button type="button" className="recent-clip-library-link" onClick={() => onSelectAsset(asset.id)}>View in Library</button>
           </div>
         </article>)}

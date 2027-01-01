@@ -559,6 +559,46 @@ describe("WorkspaceView – publication metadata, Details rename, read-only capt
     expect(document.querySelector(".clip-thumbnail")).toBeTruthy();
   });
 
+  it("shows a finished clip as its still, reading the video only when the still is gone", async () => {
+    const job = await mockGetJob("j1");
+    mockGetJob.mockResolvedValue({ ...job, clips: [{ ...job.clips[0], thumbnailUrl: "/signed/one.jpg" }, ...job.clips.slice(1)] });
+    renderView();
+    const still = await screen.findByRole("img", { name: "Still from clip 1" });
+    expect(still).toHaveAttribute("src", "/signed/one.jpg");
+    const thumb = still.closest(".clip-thumb")!;
+    expect(thumb.querySelector("video")).toBeNull();
+    fireEvent.error(still);
+    expect(thumb.querySelector("video")).toHaveAttribute("src", "/api/v1/media/dl/one.mp4");
+  });
+
+  it("moves the clock while a clip plays without redrawing the clip board", async () => {
+    const job = await mockGetJob("j1");
+    let reads = 0;
+    const first = { ...job.clips[0] };
+    Object.defineProperty(first, "youtubeDescription", { enumerable: true, get: () => { reads += 1; return "Watched line"; } });
+    mockGetJob.mockResolvedValue({ ...job, clips: [first, ...job.clips.slice(1)] });
+    renderView();
+    const clock = await screen.findByText("0:00 / 0:10");
+    const video = await waitFor(() => { const element = document.querySelector<HTMLVideoElement>(".viewer-frame video"); expect(element).toBeTruthy(); return element!; });
+    // Settle the loading state first; the first tick is allowed to clear it.
+    fireEvent(video, new Event("timeupdate"));
+    const before = reads;
+    expect(before).toBeGreaterThan(0);
+    for (const seconds of [3, 4, 5]) { Object.defineProperty(video, "currentTime", { configurable: true, value: seconds }); fireEvent(video, new Event("timeupdate")); }
+    expect(clock).toHaveTextContent("0:05 / 0:10");
+    expect(reads).toBe(before);
+  });
+
+  it("says what an unfinished clip is doing and where in the recording it starts", async () => {
+    const job = await mockGetJob("j1");
+    const planned = { ...job.clips[1], state: "queued" as const, start: 655, end: 700, duration: 45, libraryAssetId: null, downloadUrl: undefined, previewUrl: undefined, outputName: null };
+    mockGetJob.mockResolvedValue({ ...job, clips: [job.clips[0], planned] });
+    renderView();
+    const tile = (await screen.findByText("0:45 from 10:55")).closest<HTMLElement>(".clip-tile")!;
+    expect(tile.querySelector(".clip-note")).toHaveTextContent("Waiting");
+    expect(tile.querySelector("img, video")).toBeNull();
+  });
+
   it("Details panel replaces Inspector, captions are read-only, helper text present", async () => {
     renderView();
     expect(await screen.findByText("Test — Cut 01")).toBeInTheDocument();

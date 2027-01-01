@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download, Wifi, WifiOff } from "lucide-react";
+import { Button, Message } from "./common";
 import { activateWaitingServiceWorker, PWA_UPDATE_READY_EVENT } from "../pwa";
 
 export function PwaStatus() {
@@ -45,20 +46,15 @@ export function PwaStatus() {
   };
 
   return <>
-    {!online && <div className="pwa-status pwa-status-offline" role="status" data-testid="pwa-offline-status">
-      <WifiOff size={15} aria-hidden="true" />
-      <span>Offline mode — the loaded app shell remains available.</span>
-    </div>}
-    {online && backOnline && <div className="pwa-status pwa-status-online" role="status" data-testid="pwa-online-status">
-      <Wifi size={15} aria-hidden="true" />
-      <span>Back online — local engine requests can resume.</span>
-    </div>}
-    {updateRegistration && <div className="pwa-status pwa-status-update" role="status" data-testid="pwa-update-status">
-      <Download size={15} aria-hidden="true" />
-      <span>A new S6_cut version is ready.</span>
-      <button type="button" className="pwa-update-button" onClick={update} disabled={applyingUpdate}>
-        {applyingUpdate ? "Applying update…" : "Update app"}
-      </button>
-    </div>}
+    {!online && <Message tone="warning" className="message-page pwa-status-offline" data-testid="pwa-offline-status" icon={<WifiOff aria-hidden="true" />}>
+      Offline mode — the loaded app shell remains available.
+    </Message>}
+    {online && backOnline && <Message tone="success" className="message-page pwa-status-online" data-testid="pwa-online-status" icon={<Wifi aria-hidden="true" />}>
+      Back online — local engine requests can resume.
+    </Message>}
+    {updateRegistration && <Message tone="info" className="message-page pwa-status-update" data-testid="pwa-update-status" icon={<Download aria-hidden="true" />}
+      actions={<Button onClick={update} disabled={applyingUpdate}>{applyingUpdate ? "Applying update…" : "Update app"}</Button>}>
+      A new S6_cut version is ready.
+    </Message>}
   </>;
 }

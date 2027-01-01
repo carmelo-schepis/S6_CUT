@@ -648,6 +648,23 @@ class TestTranscribeModelInit:
         assert kwargs["device"] == "cuda"
         assert kwargs["compute_type"] == "float16"
 
+    @pytest.mark.parametrize(("cpuinfo", "logical", "expected"), [
+        ("siblings\t: 4\ncpu cores\t: 2\n", 4, 2),  # two cores, four threads
+        ("siblings\t: 4\ncpu cores\t: 4\n", 4, 4),
+        ("siblings\t: 32\ncpu cores\t: 16\n", 32, 4),  # never above the previous default
+        ("processor\t: 0\nBogoMIPS\t: 50.00\n", 4, 0),  # ARM does not report cores
+    ])
+    def test_whisper_uses_one_thread_per_physical_core(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cpuinfo: str, logical: int, expected: int) -> None:
+        _mock_whisper(monkeypatch)
+        monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+        monkeypatch.setattr("engine.media.os.cpu_count", lambda: logical)
+        read_text = Path.read_text
+        monkeypatch.setattr(Path, "read_text", lambda self, *a, **kw: cpuinfo if str(self) == "/proc/cpuinfo" else read_text(self, *a, **kw))
+
+        transcribe(_dummy_source(tmp_path), Settings.from_env())
+
+        assert next(entry[1] for entry in MockWhisperModel.LOG if entry[0] == "init")["cpu_threads"] == expected
+
     def test_music_profile_uses_lyric_focused_settings(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         from engine import media
         _mock_whisper(monkeypatch)

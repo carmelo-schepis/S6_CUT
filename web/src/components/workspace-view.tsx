@@ -3,14 +3,17 @@ import { AlertTriangle, Captions, Check, ChevronDown, Clock, Copy, Download, Eye
 import { changeProjectFolder, controlJob, createZip, generateYoutubeMetadata, getJob, jobEventsUrl, listAssets, listFolders, readableError, regenerateSourceOnly, retryClip, setClipSelection, updateYoutubeMetadata } from "../api";
 import { emitLibraryChanged } from "../library-sync";
 import { jobSchema, type Clip, type Job, type LibraryAsset, type LibraryFolder, type Project } from "../types";
-import { Button, EmptyState, Field, IconButton, Progress, Skeleton, StatusBadge, WarningList, formatBytes, formatDimensions, formatDuration, resolveOutputAspectRatio, useSingleFlight } from "./common";
-import { jobFacts } from "../status-format";
+import { Button, EmptyState, Field, IconButton, Message, Progress, Skeleton, StatusBadge, WarningList, formatBytes, formatDimensions, formatDuration, resolveOutputAspectRatio, useSingleFlight } from "./common";
+import { formatSeconds, jobFacts } from "../status-format";
+import { clipStateWords, openingWords } from "../source-strip";
+import { createPlayhead, usePlayhead, type Playhead } from "../playhead";
 import { editorialStyleLabel } from "../editorial-styles";
 import { canRetryClip, canRetryFailedOutputs } from "../project-status";
 import { shortcutBlocked } from "../shortcuts";
 import { isTerminalJob, ProcessingState } from "./processing-state";
-import { LazyVideoThumbnail } from "./lazy-video-thumbnail";
+import { LazyVideoThumbnail, StillOrVideo } from "./lazy-video-thumbnail";
 import { ProcessChecklist } from "./process-checklist";
+import { SourceStrip } from "./source-strip";
 import { PenaltyDetails } from "./penalty-details";
 import { MusicPresentationSummary } from "./music-typography-controls";
 import { EditingPresentationSummary } from "./speech-style-controls";
@@ -55,12 +58,17 @@ function folderName(folderId: string | null | undefined, folders: LibraryFolder[
   return match?.name || "Unsorted";
 }
 
+function TransportTime({ playhead, clip }: { playhead: Playhead; clip: Clip | null | undefined }) {
+  const seconds = usePlayhead(playhead);
+  return <span className="transport-time">{clip ? `${formatDuration(seconds)} / ${formatDuration(clip.duration)}` : "0:00 / 0:00"}</span>;
+}
+
 function ClipThumb({ clip }: { clip: Clip }) {
   const [failed, setFailed] = useState(false);
   // Try previewUrl first, then downloadUrl as fallback
   const src = clip.previewUrl || clip.downloadUrl;
   if (src && !failed) {
-    return <LazyVideoThumbnail key={clip.id} src={src} videoClassName="clip-thumbnail" onError={() => setFailed(true)} />;
+    return <StillOrVideo key={clip.id} src={src} thumbnailSrc={clip.thumbnailUrl} label={`Still from clip ${clip.index}`} videoClassName="clip-thumbnail" onError={() => setFailed(true)} />;
   }
   return (
     <>
@@ -88,6 +96,9 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
   const [jobFetched, setJobFetched] = useState(false);
   const [engineUnavailableFor, setEngineUnavailableFor] = useState<string | null>(null);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  // The cut someone chose by hand stays chosen while the job runs, finished or not.
+  const chosenClipId = useRef<string | null>(null);
+  const chooseClip = (id: string) => { chosenClipId.current = id; setSelectedClipId(id); };
   const [sourceTab, setSourceTab] = useState<"transcript" | "media">("transcript");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsToggleRef = useRef<HTMLButtonElement>(null);
@@ -119,7 +130,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
   const [safeAreasVisible, setSafeAreasVisible] = useState(false);
-  const [previewTime, setPreviewTime] = useState(0);
+  const [playhead] = useState(createPlayhead);
   const playerRef = useRef<HTMLVideoElement | null>(null);
   const previewStallRef = useRef(false);
   const playbackWatchdogRef = useRef<number | null>(null);
@@ -239,7 +250,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
       storeJobIfCurrent(next);
       setSelectedClipId((current) => {
         const currentClip = next.clips.find((clip) => clip.id === current);
-        if (currentClip?.state === "complete") return current;
+        if (currentClip && (currentClip.state === "complete" || currentClip.id === chosenClipId.current)) return current;
         return next.clips.find((clip) => clip.state === "complete")?.id || currentClip?.id || next.clips[0]?.id || null;
       });
     };
@@ -340,9 +351,9 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
       setPreviewStall(false);
       setPreviewRetryCount(0);
       setPreviewPlaying(false);
-      setPreviewTime(0);
+      playhead.move(0);
     });
-  }, [clearPlaybackWatchdog, previewSource, selectedClip, selectedMediaIdentity, selectedPreviewUrl]);
+  }, [clearPlaybackWatchdog, playhead, previewSource, selectedClip, selectedMediaIdentity, selectedPreviewUrl]);
 
   useEffect(() => clearPlaybackWatchdog, [clearPlaybackWatchdog]);
 
@@ -409,7 +420,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
   };
   const nudgePreview = (seconds: number) => {
     const landed = seekBy(playerRef.current || document.querySelector<HTMLVideoElement>(".viewer-frame video"), seconds);
-    if (landed !== null) setPreviewTime(landed);
+    if (landed !== null) playhead.move(landed);
   };
 
   const togglePreviewPlayback = async () => {
@@ -463,6 +474,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
     job?.contentFormat ?? project?.contentFormat,
   );
   const [viewerAspectWidth, viewerAspectHeight] = outputAspectDimensions[outputAspectRatio];
+  const outputRatio = viewerAspectWidth / viewerAspectHeight;
   const viewerFrameStyle: ViewerFrameStyle = {
     aspectRatio: `${viewerAspectWidth} / ${viewerAspectHeight}`,
     "--viewer-aspect-width": viewerAspectWidth,
@@ -602,7 +614,7 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
   };
 
   const selectClipForPreview = (clip: Clip) => {
-    setSelectedClipId(clip.id);
+    chooseClip(clip.id);
     // Scroll the viewer into view on compact screens
     document.querySelector(".viewer-panel")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
@@ -624,10 +636,6 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
   const band = job && showBand ? (() => { const facts = jobFacts(job); return <div className="job-strip"><div className="job-strip-text"><strong>{facts.stage}</strong>{facts.detail && <span>{facts.detail}</span>}</div><Progress value={facts.percent} indeterminate={facts.indeterminate} label={facts.stage} /></div>; })() : null;
 
   return <div className="workspace-page">
-    {project.batchMode === "high_volume" && <section className="batch-summary" aria-label="High-volume batch counts">
-      <p>{project.requestedCount} requested · {batchEffective === null || batchEffective === undefined ? "effective target pending FFprobe" : `${batchEffective} effective`} · {jobLoaded ? `${batchPlanned} planned · ${batchSuccessful} successful` : "loading counts…"}</p>
-      {(job?.capExplanation || project.capExplanation) && <p>{job?.capExplanation || project.capExplanation}</p>}
-    </section>}
     <div className="workspace-commandbar">
       <div className="workspace-project-context"><div className="workspace-project-meta"><h1 className="workspace-project-name" title={project.name}>{project.name}</h1><button type="button" ref={detailsToggleRef} className="workspace-meta-toggle" aria-expanded={detailsOpen} aria-controls="workspace-project-details" onClick={() => setDetailsOpen((open) => !open)}><span className="workspace-secondary-meta">{project.mode === "clip" ? "Clip mode" : "Legacy video"} · {editorialStyleLabel(project.style, project.sourceProfile)}{project.sourceProfile === "music" ? " · Music / sung vocals" : ""}{project.mode === "clip" && project.contentFormat === "long" ? " · 16:9 landscape" : ""}{job ? ` · ${job.processingMode} processing` : ""} · {folderName(project.libraryFolderId, folders, project)}{musicAudioSummary ? " · " + musicAudioSummary : ""}</span><ChevronDown size={14} aria-hidden="true" className="workspace-meta-chevron" /></button></div></div>
       <div className="workspace-controls">
@@ -646,21 +654,27 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
       {musicAudioSummary && <div className="workspace-detail-row"><span className="workspace-detail-label">Audio</span><span className="workspace-detail-value">{musicAudioSummary}</span></div>}
       {folders.length > 0 && <div className="workspace-folder-field"><label htmlFor="workspace-business-folder">Business folder</label><select id="workspace-business-folder" value={project.libraryFolderId || folders.find((folder) => folder.system)?.id || ""} disabled={busy} onChange={(event) => void changeFolder(event.target.value)}>{folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></div>}
     </div>
+    {project.batchMode === "high_volume" && <section className="batch-summary" aria-label="High-volume batch counts">
+      <p>{project.requestedCount} requested · {batchEffective === null || batchEffective === undefined ? "effective target pending FFprobe" : `${batchEffective} effective`} · {jobLoaded ? `${batchPlanned} planned · ${batchSuccessful} successful` : "loading counts…"}</p>
+      {(job?.capExplanation || project.capExplanation) && <p>{job?.capExplanation || project.capExplanation}</p>}
+    </section>}
 
-    {waitingForEngine && <div className="workspace-offline" role="status">Waiting for the local engine — progress is preserved.</div>}
-    {error && !waitingForEngine && <div className="workspace-alert" role="alert"><AlertTriangle size={16} /> {error}<button onClick={() => setError(null)}>Dismiss</button></div>}
-    {isStalledSmart && <div className="stalled-callout" role="status"><Clock size={16} /><div><strong>Smart processing appears stalled</strong><span>This Smart job has not reported progress for over 90 seconds. Processing will continue in the engine if you leave this screen, or you can switch to a Fast local cut.</span></div><div><Button disabled={busy} onClick={() => act("switch-fast")}><Zap size={14} /> Switch to fast local</Button><Button onClick={() => setStalledCalloutDismissed(true)}>Keep waiting</Button>{job && job.clips.some((clip) => clip.state === "complete") && <Button disabled={busy} onClick={() => act("stop-keep")}><Square size={14} /> Stop & keep outputs</Button>}</div></div>}
-    {project.mode === "clip" && job?.state === "failed" && <div className="failure-strip" role="alert"><AlertTriangle size={17} /><div><strong>Project failed</strong><span>{job.error || "The engine could not finish this project. Completed outputs, if any, are still preserved."}</span></div><div><Button disabled={busy} onClick={() => act(job.canRetryImport ? "retry-import" : "retry-failed")}><RefreshCw size={14} /> {job.canRetryImport ? "Retry import" : "Retry failed work"}</Button>{providerCouldHelp && <Button onClick={onConfigureProviders}>Configure providers</Button>}{canContinueLocally && <Button disabled={busy} onClick={() => act("retry-failed")}>Continue with local fallback</Button>}</div></div>}
-    {project.mode === "clip" && job?.state === "stalled" && <div className="failure-strip" role="alert"><AlertTriangle size={17} /><div><strong>{job.stage === "music_track" ? "Background song download stalled" : "YouTube download stalled"}</strong><span>{job.downloadProgress?.message || "No bytes arrived during the configured inactivity window. The retained partial download is safe to retry."}</span></div>{job.canRetryImport && <Button disabled={busy} onClick={() => act("retry-import")}><RefreshCw size={14} /> Retry import</Button>}</div>}
-    {project.mode === "clip" && job?.canRetryImport && job.state === "cancelled_kept" && <div className="warning-strip" role="status"><AlertTriangle size={14} /><span>{job.downloadProgress ? `Stopped with partial YouTube download retained (${formatBytes(job.downloadProgress.downloadedBytes)}). Retry import to resume it.` : "YouTube import stopped before the download began. Retry import to start it."}</span><Button disabled={busy} onClick={() => act("retry-import")}><RefreshCw size={14} /> Retry import</Button></div>}
+    {waitingForEngine && <Message tone="warning" className="workspace-offline" icon={<i className="message-pulse" aria-hidden="true" />}>Waiting for the local engine — progress is preserved.</Message>}
+    {error && !waitingForEngine && <Message className="workspace-alert">{error} <button onClick={() => setError(null)}>Dismiss</button></Message>}
+    {isStalledSmart && <Message tone="warning" className="stalled-callout" icon={<Clock aria-hidden="true" />} title="Smart processing appears stalled" actions={<><Button disabled={busy} onClick={() => act("switch-fast")}><Zap size={14} /> Switch to fast local</Button><Button onClick={() => setStalledCalloutDismissed(true)}>Keep waiting</Button>{job && job.clips.some((clip) => clip.state === "complete") && <Button disabled={busy} onClick={() => act("stop-keep")}><Square size={14} /> Stop & keep outputs</Button>}</>}>This Smart job has not reported progress for over 90 seconds. Processing will continue in the engine if you leave this screen, or you can switch to a Fast local cut.</Message>}
+    {project.mode === "clip" && job?.state === "failed" && <Message className="failure-strip" title="Project failed" actions={<><Button disabled={busy} onClick={() => act(job.canRetryImport ? "retry-import" : "retry-failed")}><RefreshCw size={14} /> {job.canRetryImport ? "Retry import" : "Retry failed work"}</Button>{providerCouldHelp && <Button onClick={onConfigureProviders}>Configure providers</Button>}{canContinueLocally && <Button disabled={busy} onClick={() => act("retry-failed")}>Continue with local fallback</Button>}</>}>{job.error || "The engine could not finish this project. Completed outputs, if any, are still preserved."}</Message>}
+    {project.mode === "clip" && job?.state === "stalled" && <Message className="failure-strip" title={job.stage === "music_track" ? "Background song download stalled" : "YouTube download stalled"} actions={job.canRetryImport && <Button disabled={busy} onClick={() => act("retry-import")}><RefreshCw size={14} /> Retry import</Button>}>{job.downloadProgress?.message || "No bytes arrived during the configured inactivity window. The retained partial download is safe to retry."}</Message>}
+    {project.mode === "clip" && job?.canRetryImport && job.state === "cancelled_kept" && <Message tone="warning" className="warning-strip" actions={<Button disabled={busy} onClick={() => act("retry-import")}><RefreshCw size={14} /> Retry import</Button>}>{job.downloadProgress ? `Stopped with partial YouTube download retained (${formatBytes(job.downloadProgress.downloadedBytes)}). Retry import to resume it.` : "YouTube import stopped before the download began. Retry import to start it."}</Message>}
     {!job?.steps.length && band}
     {job && job.warnings.length > 0 && <WarningList warnings={job.warnings} />}
 
     {/* A long-form project renders a landscape video, not a short, so the
         panel names the work it is actually reporting on. */}
+    {/* The progress line keeps its place while the project loads, so nothing below it moves. */}
+    {!job && !jobLoaded && <section className="checklist-panel is-collapsible" aria-busy="true"><div className="checklist-heading"><h2>{project.contentFormat === "long" ? "Long-form creation progress" : "Short creation progress"}</h2><span className="checklist-count">Loading the steps</span><span className="checklist-toggle-chevron" /></div></section>}
     {job && job.steps.length > 0 && <ProcessChecklist steps={job.steps} jobState={job.state} label={(job.contentFormat ?? project.contentFormat) === "long" ? "Long-form creation progress" : undefined} collapsible quiet summary={band ?? undefined} />}
 
-    <div className="workspace-grid" data-testid="lower-workspace">
+    <div className="workspace-grid" data-testid="lower-workspace" aria-busy={!jobLoaded || undefined}>
       <aside className="source-panel panel" aria-label="Source material">
         <div className="panel-tabs" role="tablist" aria-label="Source material">
           <button type="button" role="tab" id="workspace-transcript-tab" aria-controls="workspace-transcript-panel" aria-selected={sourceTab === "transcript"} tabIndex={sourceTab === "transcript" ? 0 : -1} className={sourceTab === "transcript" ? "active" : ""} onClick={() => moveSourceTab("transcript")} onKeyDown={handleSourceTabKeyDown}>{project.mode === "clip" ? "Transcript" : "Legacy source"}</button>
@@ -668,13 +682,16 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
         </div>
         <div className="source-content">
           {sourceTab === "transcript" ? <div id="workspace-transcript-panel" role="tabpanel" aria-labelledby="workspace-transcript-tab" tabIndex={0}>
-            <div className="source-card"><div className="source-icon">{project.mode === "clip" ? <Film /> : <FileText />}</div><div><strong title={sourceLabel}>{sourceLabel}</strong><span>{project.mode === "clip" ? project.sourceKind : "legacy source"} · preserved</span></div></div>
-            {project.mode === "clip" ? <div className="transcript-placeholder">
-              {selectedClip ? <><span className="timecode">{formatDuration(selectedClip.start)}</span><p>{selectedClip.openingLine}</p><span className="timecode">{formatDuration(selectedClip.end)}</span><p className="muted">Select another clip to inspect its source range. The full timed-word transcript stays in the project record.</p></> : <p className="muted">{jobLoaded ? "Timed words will appear when transcription completes." : "Loading transcript…"}</p>}
-            </div> : <div className="beat-source-list">{job?.beats.map((beat) => <button key={beat.id}><span>{formatDuration(beat.start)}</span><p>{beat.text}</p></button>)}</div>}
+            {project.mode === "clip" ? <>
+              <div className="source-heading"><strong>{sourceLabel}</strong><span>{project.sourceKind === "youtube" ? "YouTube video" : "Uploaded file"}{project.sourceCreator ? ` by ${project.sourceCreator}` : ""}</span></div>
+              {job ? <SourceStrip job={job} outputRatio={outputRatio} selectedClipId={selectedClipId} playhead={activePreviewSource ? playhead : null} onSelect={(clip) => chooseClip(clip.id)} /> : <p className="source-state">{jobLoaded ? "Waiting for the local engine." : "Loading the recording…"}</p>}
+            </> : <>
+              <div className="source-card"><div className="source-icon"><FileText /></div><div><strong title={sourceLabel}>{sourceLabel}</strong><span>legacy source · preserved</span></div></div>
+              <ol className="beat-source-list">{job?.beats.map((beat) => <li key={beat.id}><span>{formatDuration(beat.start)}</span><p>{beat.text}</p></li>)}</ol>
+            </>}
           </div> : <div id="workspace-media-panel" role="tabpanel" aria-labelledby="workspace-media-tab" tabIndex={0}>
             {mediaLoading && <p className="source-state" role="status">Loading project media…</p>}
-            {mediaError && <div className="source-error" role="alert"><span>{mediaError}</span><Button onClick={() => void loadMedia(true)}><RefreshCw size={14} /> Retry</Button></div>}
+            {mediaError && <Message className="source-error" actions={<Button onClick={() => void loadMedia(true)}><RefreshCw size={14} /> Retry</Button>}>{mediaError}</Message>}
             {!mediaLoading && !mediaError && !relevantMediaAssets.length && <EmptyState icon={<Film size={24} />} title="No project media yet">Linked source and generated clip assets will appear here without changing the project or Library.</EmptyState>}
             {!mediaLoading && !mediaError && relevantMediaAssets.length > 0 && <div className="workspace-media-list">{relevantMediaAssets.map((asset) => <WorkspaceMediaAsset key={asset.id} asset={asset} clip={job?.clips.find((item) => item.id === asset.sourceClipId)} />)}</div>}
           </div>}
@@ -704,18 +721,17 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
               onEmptied={() => { clearPlaybackWatchdog(); setPreviewPlaying(false); }}
               onWaiting={() => setPreviewLoading(true)}
               onStalled={() => setPreviewLoading(true)}
-              onTimeUpdate={(event) => { setPreviewTime(event.currentTarget.currentTime); setPreviewLoading(false); }}
+              onTimeUpdate={(event) => { playhead.move(event.currentTarget.currentTime); if (previewLoading) setPreviewLoading(false); }}
               onError={handlePreviewError}
             />{previewStall ? <div className="viewer-error" role="alert">Playback could not start with this browser’s audio output.<div className="viewer-error-actions"><button type="button" onClick={() => void retryPlayback()}>Retry playback</button><button type="button" onClick={() => void playMuted()}>Play muted</button></div></div> : previewError ? <div className="viewer-error" role="alert">This clip could not be loaded. Its render may be missing from disk.<div className="viewer-error-actions"><button type="button" onClick={refreshPreviewSource}>Retry preview</button></div></div> : previewLoading && <div className="viewer-loading" role="status">Loading preview…</div>}</> : job && (["active", "queued", "paused", "stalled", "recovered"].includes(job.state) || waitingForEngine) ? <ProcessingState job={job} waitingForEngine={waitingForEngine} /> : <div className="viewer-placeholder">
-              <div className="safe-area" />
-              <img src="/app-icon.png" alt="" />
+              <img src="/icons/icon-192.png" alt="" />
               <span>{!jobLoaded ? "Loading project…" : job?.state === "failed" ? "Render unavailable" : job?.stageLabel || "Preparing project"}</span>
               {selectedClip?.visualLabel && <div className="visual-card"><Sparkles size={14} />{selectedClip.visualLabel}</div>}
               {selectedClip?.openingLine && <div className="caption-preview">{selectedClip.openingLine.split(" ").slice(0, 7).map((word, index) => <span className={index === 2 ? "active" : ""} key={`${word}-${index}`}>{word} </span>)}</div>}
             </div>}
           </div>
         </div>
-        <div className="transport"><IconButton label="Previous frame" onClick={() => nudgePreview(-1 / 30)}><RotateCcw size={15} /></IconButton><button className="play-button" aria-label={previewPlaying ? "Pause" : "Play"} aria-pressed={previewPlaying} onClick={() => void togglePreviewPlayback()}>{previewPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button><IconButton label="Next frame" onClick={() => nudgePreview(1 / 30)}><RotateCw size={15} /></IconButton><span className="transport-time">{selectedClip ? `${formatDuration(previewTime)} / ${formatDuration(selectedClip.duration)}` : "0:00 / 0:00"}</span><div className="transport-spacer" /><span title={`J back ${TRANSPORT_NUDGE_SECONDS}s · K play/pause · L forward ${TRANSPORT_NUDGE_SECONDS}s`}>J&nbsp; K&nbsp; L</span></div>
+        <div className="transport"><IconButton label="Previous frame" onClick={() => nudgePreview(-1 / 30)}><RotateCcw size={15} /></IconButton><button className="play-button" aria-label={previewPlaying ? "Pause" : "Play"} aria-pressed={previewPlaying} onClick={() => void togglePreviewPlayback()}>{previewPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button><IconButton label="Next frame" onClick={() => nudgePreview(1 / 30)}><RotateCw size={15} /></IconButton><TransportTime playhead={playhead} clip={selectedClip} /><div className="transport-spacer" /><span title={`J back ${TRANSPORT_NUDGE_SECONDS}s · K play/pause · L forward ${TRANSPORT_NUDGE_SECONDS}s`}>J&nbsp; K&nbsp; L</span></div>
       </section>
 
       <aside className="inspector-panel panel" aria-label="Clip inspector">
@@ -737,10 +753,25 @@ export function WorkspaceView({ project, providersLoaded = true, hasSelectedProv
 
     <section className="board-panel panel">
       <div className="board-header"><div><strong>{project.mode === "clip" ? "Clip board" : "Legacy visual timeline"}</strong><span>{!jobLoaded ? "Loading…" : project.mode === "clip" ? `${job?.clips.length || 0} planned · ${job?.clips.filter((clip) => clip.state === "complete").length || 0} ready${savedCount ? ` · ${savedCount} saved to Library` : ""}` : `${job?.beats.length || 0} visual beats`}</span></div>{project.mode === "clip" && <div className="board-filters" role="group" aria-label="Filter clips">{([["all", "All", "All clips"], ["selected", "Selected", "Selected clips"], ["failed", "Failed", "Failed clips"]] as const).map(([filter, label, accessibleLabel]) => <button key={filter} type="button" className={boardFilter === filter ? "active" : ""} aria-label={accessibleLabel} aria-pressed={boardFilter === filter} onClick={() => setBoardFilter(filter)}>{label}</button>)}</div>}</div>
-      {project.mode === "clip" ? <div className="clip-board">{boardClips.map((clip) => <article key={clip.id} data-clip-id={clip.id} className={`clip-tile ${selectedClipId === clip.id ? "active" : ""} ${clip.state}`} onClick={() => setSelectedClipId(clip.id)}>
-        <div className="clip-thumb"><span className="clip-number">{String(clip.index).padStart(2, "0")}</span>{clip.state === "complete" ? <><ClipThumb clip={clip} /><span className="score-ring">{clip.score ? Math.round(clip.score.total) : "–"}</span></> : clip.state === "failed" ? <AlertTriangle size={24} /> : <RefreshCw size={24} className="spin" />}</div>
-        <div className="clip-tile-body"><strong className="clip-title" title={clip.title || `Cut ${String(clip.index).padStart(2, "0")}`}>{clip.title || `Cut ${String(clip.index).padStart(2, "0")}`}</strong><span className="clip-line" title={clip.youtubeDescription || clip.openingLine || undefined}>{clip.youtubeDescription || clip.openingLine || "Candidate clip"}</span><span className="clip-meta">{formatDuration(clip.duration)} · {formatDimensions(outputAspectRatio, clip.width, clip.height)} · {folderName(clip.folderId, folders, project)}</span>{clip.state === "complete" && clip.libraryAssetId && <span className="saved-badge"><Check size={11} /> Saved to Library</span>}{project.mode === "clip" && canRetryClip(job, clip) ? <Button disabled={busy} onClick={(event) => { event.stopPropagation(); void retryOneClip(clip); }}><RefreshCw size={12} /> Retry clip</Button> : <div className="clip-actions"><Button className="clip-action" disabled={clip.state !== "complete"} onClick={(event) => { event.stopPropagation(); selectClipForPreview(clip); }}><Eye size={12} /> Preview</Button>{clip.state === "complete" && clip.downloadUrl && <a className="button button-secondary clip-action" href={clip.downloadUrl} download onClick={(event) => event.stopPropagation()}><Download size={12} /> Download</a>}<label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={clip.selected} disabled={clip.state !== "complete"} onChange={() => toggleClip(clip)} /> Include in export</label></div>}</div>
-      </article>)}{!boardClips.length && (jobLoaded ? <div className="board-placeholder" role="status">{job?.clips.length ? boardFilter === "failed" ? "No failed clips." : boardFilter === "selected" ? "No selected clips." : "No clips match this filter." : "Candidates appear here after local transcription and selection."}</div> : <><Skeleton rows={3} className="skeleton-tile" /><Skeleton rows={3} className="skeleton-tile" /><Skeleton rows={3} className="skeleton-tile" /></>)}</div>
+      {project.mode === "clip" ? <div className={`clip-board ${outputRatio > 1 ? "landscape" : ""}`} style={{ "--output-ratio": outputRatio } as CSSProperties}>{boardClips.map((clip) => {
+        const title = clip.title || `Cut ${String(clip.index).padStart(2, "0")}`;
+        const line = clip.youtubeDescription || openingWords(clip);
+        const note = clipStateWords[clip.state] || (clip.score && `Score ${Math.round(clip.score.total)}`);
+        return <article key={clip.id} data-clip-id={clip.id} className={`clip-tile ${selectedClipId === clip.id ? "active" : ""} ${clip.state}`} onClick={() => chooseClip(clip.id)}>
+          <div className="clip-thumb"><span className="clip-number">{clip.index}</span>{clip.state === "complete" ? <ClipThumb clip={clip} /> : clip.state === "failed" && <AlertTriangle size={24} />}{note && <span className="clip-note">{note}</span>}</div>
+          <div className="clip-tile-body">
+            <strong className="clip-title" title={title}>{title}</strong>
+            {line && <span className="clip-line" title={line}>{line}</span>}
+            <span className="clip-meta">{clip.state === "complete" ? `${formatDuration(clip.duration)} · ${formatDimensions(outputAspectRatio, clip.width, clip.height)} · ${folderName(clip.folderId, folders, project)}` : `${formatDuration(clip.duration)} from ${formatSeconds(clip.start)}`}</span>
+            {clip.state === "complete" && clip.libraryAssetId && <span className="saved-badge"><Check size={11} /> Saved to Library</span>}
+            {canRetryClip(job, clip) ? <Button disabled={busy} onClick={(event) => { event.stopPropagation(); void retryOneClip(clip); }}><RefreshCw size={12} /> Retry clip</Button> : <div className="clip-actions">
+              <Button className="clip-action" disabled={clip.state !== "complete"} onClick={(event) => { event.stopPropagation(); selectClipForPreview(clip); }}><Eye size={12} /> Preview</Button>
+              {clip.state === "complete" && clip.downloadUrl && <a className="button button-secondary clip-action" href={clip.downloadUrl} download onClick={(event) => event.stopPropagation()}><Download size={12} /> Download</a>}
+              <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={clip.selected} disabled={clip.state !== "complete"} onChange={() => toggleClip(clip)} /> Include in export</label>
+            </div>}
+          </div>
+        </article>;
+      })}{!boardClips.length && (jobLoaded ? <div className="board-placeholder" role="status">{job?.clips.length ? boardFilter === "failed" ? "No failed clips." : boardFilter === "selected" ? "No selected clips." : "No clips match this filter." : "Candidates appear here after local transcription and selection."}</div> : <><Skeleton rows={3} className="skeleton-tile" /><Skeleton rows={3} className="skeleton-tile" /><Skeleton rows={3} className="skeleton-tile" /></>)}</div>
         : <div className="beat-board">{job?.beats.map((beat, index) => <article key={beat.id} className="beat-tile"><div className="beat-visual"><span>{String(index + 1).padStart(2, "0")}</span><Sparkles size={22} /></div><div><strong>{beat.concept}</strong><p>{beat.text}</p><span>{formatDuration(beat.start)}–{formatDuration(beat.end)} · {beat.source} · {Math.round(beat.confidence * 100)}%</span></div><StatusBadge state={beat.source === "library" ? "ready" : "fallback"} label={beat.ruleState || beat.source} /></article>)}</div>}
     </section>
 

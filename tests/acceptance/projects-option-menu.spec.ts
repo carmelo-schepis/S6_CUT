@@ -210,7 +210,7 @@ test.describe.serial("a choice made in a collapsed row reaches the job", () => {
     expect(job!.editingPresentation).toMatchObject({ captionPreset: "word_pop" });
   });
 
-  test("a stalled Smart job shows boxed status bands with a valid count", async ({ page, request }) => {
+  test("a stalled Smart job shows open status lines with a valid count", async ({ page, request }) => {
     test.setTimeout(120_000);
     expect(jobId, "the real-flow test created a job").not.toBe("");
     const job = await findJob(request, projectName);
@@ -242,19 +242,18 @@ test.describe.serial("a choice made in a collapsed row reaches the job", () => {
     const bands = await page.evaluate(() => ["stalled-callout", "job-strip", "notice-panel"].map((name) => {
       const element = document.querySelector<HTMLElement>(`.workspace-page > .${name}`)!;
       const rect = element.getBoundingClientRect();
-      return { name, top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width, radius: getComputedStyle(element).borderTopLeftRadius };
+      return { name, top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width, background: getComputedStyle(element).backgroundColor };
     }));
-    // The corner tightens to 16px on phones (--box-radius in styles.css).
-    const radius = `${(page.viewportSize()?.width ?? 1440) <= 600 ? 16 : 20}px`;
-    for (const band of bands) expect(band.radius, `${band.name} corner`).toBe(radius);
+    // Status lines are part of the open page: space parts them, not a box.
+    for (const band of bands) expect(band.background, `${band.name} paints a surface`).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
     expect(Math.abs(bands[0].left - bands[1].left) + Math.abs(bands[1].left - bands[2].left), "bands start on one column").toBeLessThanOrEqual(1);
     expect(Math.abs(bands[0].width - bands[1].width) + Math.abs(bands[1].width - bands[2].width), "bands share one width").toBeLessThanOrEqual(1);
-    expect(bands[1].top - bands[0].bottom, "callout to job strip").toBeCloseTo(16, 0);
-    expect(bands[2].top - bands[1].bottom, "job strip to notes").toBeCloseTo(16, 0);
+    expect(bands[1].top - bands[0].bottom, "callout to job strip").toBeGreaterThanOrEqual(12);
+    expect(bands[2].top - bands[1].bottom, "job strip to notes").toBeGreaterThanOrEqual(12);
 
     const callout = await page.locator(".workspace-page > .stalled-callout").evaluate((element) => {
       const box = element.getBoundingClientRect();
-      const text = element.querySelector(":scope > div:nth-child(2)")!.getBoundingClientRect();
+      const text = element.querySelector(".message-text")!.getBoundingClientRect();
       const buttons = [...element.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
       return { box, text, buttons };
     });

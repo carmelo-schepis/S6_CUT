@@ -3,7 +3,8 @@ import { Download, Film, Link2 } from "lucide-react";
 import { createVideoOnlyDownload, getVideoOnlyDownload, listVideoOnlyDownloads, readableError } from "../api";
 import { usePoll } from "../use-poll";
 import type { VideoDownloadTask } from "../types";
-import { Button, EmptyState, PageHeader, StatusBadge, formatAge, formatBytes } from "./common";
+import { Button, EmptyState, Message, PageHeader, StatusBadge, formatAge, formatBytes } from "./common";
+import { barFill } from "./lazy-video-thumbnail";
 import { DownloadProgressBar, youtubeId } from "./video-only-download";
 
 const LIVE_POLL_MS = 1_200;
@@ -13,7 +14,7 @@ const firstLine = (value: string) => value.split(/[\r\n]/, 1)[0].trim().slice(0,
 export const isLive = (task: VideoDownloadTask) => task.state === "queued" || task.state === "active";
 
 /** Keeps the first signed link that loaded; a re-signed link only replaces it if the first one fails. */
-export function Thumb({ src, glow = false, className = "downloader-thumb" }: { src?: string | null; glow?: boolean; className?: string }) {
+export function Thumb({ src, glow = false, className = "downloader-thumb", pictureRatio }: { src?: string | null; glow?: boolean; className?: string; pictureRatio?: number | null }) {
   const [shown, setShown] = useState<string | null>(src ?? null);
   const [failed, setFailed] = useState(false);
   const latest = useRef<string | null>(src ?? null);
@@ -23,7 +24,8 @@ export function Thumb({ src, glow = false, className = "downloader-thumb" }: { s
     setFailed(false);
   }
   const ok = Boolean(shown && !failed);
-  return <span className={className}>
+  const fill = ok ? barFill(shown!, pictureRatio) : undefined;
+  return <span className={fill ? `${className} still-filled` : className} style={fill}>
     {ok
       ? <img src={shown!} alt="" loading="lazy" decoding="async" draggable={false} onError={() => {
         const next = latest.current;
@@ -210,7 +212,7 @@ export function DownloaderView() {
       <p className="form-hint">Public YouTube links only. DRM and access controls are never bypassed.</p>
       {formError && <p className="form-error" role="alert">{formError}</p>}
     </form>
-    {listError && <p className="form-error" role="alert">{listError}</p>}
+    {listError && <Message>{listError}</Message>}
     {!loaded ? <p className="muted downloader-loading" role="status">Loading downloads…</p>
       : visible.length ? <ul className="downloader-list" aria-label="Recent downloads">
         {visible.map((task) => {

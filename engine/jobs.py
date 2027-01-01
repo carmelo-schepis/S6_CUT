@@ -3085,13 +3085,14 @@ class JobManager:
             clip.state = "rendering"
             clip.error = None
             completed_before = sum(1 for item in job.clips if item.state == "complete")
-            self._apply_step(job, render_step, status="active", detail=f"Rendering clip {position} of {len(job.clips)}", current=completed_before, total=len(job.clips))
+            self._apply_step(job, render_step, status="active", detail=f"Rendering clip {position} of {len(job.clips)}", current=completed_before or None, total=len(job.clips))
             job.state = "active"
             job.stage = "render"
             job.stage_label = f"Rendering clip {position} of {len(job.clips)}"
             job.progress = 40 + (position - 1) / max(len(job.clips), 1) * 54
             job.current_item = completed_before
             job.total_items = len(job.clips)
+            self._save(job, private)  # Rendering takes minutes, so the page needs this label now.
             output = output_dir / f"{position:02d}-{safe_filename(clip.opening_line[:36], 'short')}.mp4"
             subtitles_enabled = bool(private.get("burn_subtitles", private.get("subtitles_enabled", job.burn_subtitles)))
             # Reviewed cue edits take precedence over the generated transcript
@@ -3339,13 +3340,14 @@ class JobManager:
             clip.state = "rendering"
             clip.error = None
             completed_before = sum(1 for item in job.clips if item.state == "complete")
-            self._apply_step(job, render_step, status="active", detail=f"Rendering fast cut {position} of {len(job.clips)}", current=completed_before, total=len(job.clips))
+            self._apply_step(job, render_step, status="active", detail=f"Rendering fast cut {position} of {len(job.clips)}", current=completed_before or None, total=len(job.clips))
             job.state = "active"
             job.stage = "render"
             job.stage_label = f"Rendering {'landscape scene' if job_content_format(job, private) == 'long' else 'fast cut'} {position} of {len(job.clips)}"
             job.progress = 40 + (position - 1) / max(len(job.clips), 1) * 54
             job.current_item = completed_before
             job.total_items = len(job.clips)
+            self._save(job, private)  # Rendering takes minutes, so the page needs this label now.
             output = output_dir / f"{position:02d}-cut.mp4"
             subtitles_requested = bool(private.get("burn_subtitles", private.get("subtitles_enabled", job.burn_subtitles)))
             embed_subtitles_requested = bool(private.get("embed_subtitles", job.embed_subtitles))
