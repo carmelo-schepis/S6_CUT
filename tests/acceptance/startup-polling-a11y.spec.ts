@@ -122,10 +122,16 @@ test.describe("engine startup", () => {
   test("a health read that never answers becomes an error with a working Retry", async ({ page }) => {
     const problems = trackConsole(page);
     const engine = await mockEngine(page, { healthHangs: true });
+    // The background poll also recovers by itself, so the page's timers only
+    // move when told to: nothing but the press can bring the engine back.
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(60_000);
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
     // The startup indicator appears first…
     await expect(page.locator(".engine-startup")).toBeVisible();
+    await expect.poll(() => engine.counters.health).toBe(1);
+    await page.clock.runFor(8_000);
 
     // …and must give way to the error state once the request times out,
     // instead of leaving the customer on an indefinite loader.
@@ -140,12 +146,14 @@ test.describe("engine startup", () => {
     const retry = alert.getByRole("button", { name: "Retry" });
     await expect(retry).toBeVisible();
 
+    // Short steps let the splash leave well inside the 5s before the next poll.
+    await expect.poll(async () => { await page.clock.runFor(50); return page.locator("#startup-screen").count(); }, { intervals: [250] }).toBe(0);
     const before = engine.counters.health;
     engine.state.healthHangs = false;
     await retry.click();
 
     await expect(page.locator(".global-alert")).toHaveCount(0, { timeout: 25_000 });
-    expect(engine.counters.health).toBeGreaterThan(before);
+    expect(engine.counters.health).toBe(before + 1);
     await expectEngineReady(page);
     expect(problems, problems.join("\n")).toHaveLength(0);
   });
