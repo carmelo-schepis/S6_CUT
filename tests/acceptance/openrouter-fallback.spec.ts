@@ -44,7 +44,7 @@ test.describe("OpenRouter Smart fallback", () => {
     // Seed the connected profile through the real gateway API so Playwright's
     // trace never records a password-field value. The browser still verifies
     // the connected profile in Settings before creating the job.
-    const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:8080";
+    const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:18080";
     const profileResponse = await fetch(`${gateway}/api/v1/profiles`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
       name: "E2E OpenRouter failure", textModelId: "openai/gpt-4.1-mini", openrouterKey: profileKey, persistence: "encrypted", selected: true,
     }) });

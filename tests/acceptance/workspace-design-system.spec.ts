@@ -39,7 +39,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { openWorkspaceForProject } from "./support/workspace";
 
-const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:8080";
+const gateway = process.env.S6_ACCEPTANCE_URL || "http://127.0.0.1:18080";
 
 /** The 4px grid every spacing token in styles.css is a multiple of. */
 const GRID = 4;
