@@ -1576,8 +1576,6 @@ a.button { border-radius: var(--radius-control); text-decoration: none; }
 .shorts-source-empty .editor-options > .shorts-project-name { grid-column: 1 / -1; }
 .shorts-inline-status { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); overflow-wrap: anywhere; }
 .shorts-inline-status > svg { flex: none; align-self: flex-start; margin-top: 3px; }
-/* The drag edge hangs into the page's margin, so the panel must not cut it. */
-.shorts-editor-panel:has(> .shorts-source-empty) { overflow: visible; }
 @media (max-width: 600px) { .shorts-source-empty { padding-inline: 0; } .shorts-source-empty .shorts-empty-trim, .shorts-source-empty .editor-options { grid-template-columns: minmax(0, 1fr); } }
 .video-editing-stage { min-width: 0; padding: 12px; }
 .shorts-video-frame { width: min(100%, 520px); aspect-ratio: 9 / 16; margin: 0 auto; overflow: hidden; background: #000; border: 0; }
@@ -2390,8 +2388,8 @@ select option { background: var(--surface-2); }
 .shorts-workspace-page .edit-state { color: var(--fcp-dim); }
 
 /* The window sits on the canvas; its panels are apart by gutters. */
-/* Its controls reach its edges now, so the edge leaves room for their focus rings. */
-.shorts-editor-panel { border: 0; border-radius: 0; background: transparent; overflow: clip; overflow-clip-margin: var(--ring-room); }
+/* Its controls reach its edges, so it must not cut their focus rings or the drag edge. */
+.shorts-editor-panel { border: 0; border-radius: 0; background: transparent; overflow: visible; }
 .shorts-editor-panel > .workspace-panel-heading { min-height: 32px; padding: 0; border-bottom: 0; background: transparent; }
 .shorts-editor-panel > .shorts-source-empty { width: 100%; background: transparent; align-self: stretch; padding-block: var(--space-8); }
 .shorts-editor-panel > .shorts-source-switcher, .shorts-editor-panel > .shorts-inline-status { padding: var(--space-1) 0; background: transparent; color: var(--fcp-dim); }
@@ -3303,8 +3301,8 @@ input[type="checkbox"]:checked::before {
 .library-page .asset-card-details-full > .asset-preview { height: auto; aspect-ratio: 16 / 9; }
 .library-page .asset-preview img { object-fit: contain; }
 .library-page .asset-card .asset-card-details-content { padding: calc(10px - var(--ring-room)) 0 10px; }
-/* The words reach the tile's edge, so their ring goes around them and the tile leaves it room. */
-.library-page .asset-card { overflow: clip; overflow-clip-margin: var(--ring-room); }
+/* The words reach the tile's edge, so their ring goes around them. The picture and the words clip themselves. */
+.library-page .asset-card { overflow: visible; }
 .library-page .asset-card .asset-card-details { margin-top: var(--ring-room); }
 .library-page .asset-card-details:focus-visible { outline-offset: 2px; }
 .asset-preview-body { min-height: 0; display: grid; overflow: auto; }

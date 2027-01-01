@@ -4,6 +4,8 @@ import { skipOnIOSStatusView } from "./support/ios-status-view";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(({}, testInfo) => skipOnIOSStatusView(testInfo));
+// A test can end while a request it changes is still on its way; that answer no longer matters.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const PAGES = ["Projects", "Music", "Library", "Import", "Shorts Editor", "Downloader", "Jobs", "Settings"];
 
@@ -282,6 +284,8 @@ test("a page that cannot load its content says so beside a mark, with a whole bu
   await row.last().click();
   await expect(page.locator(".clip-tile").first()).toBeVisible();
   await page.route(/\/api\/v1\/(library|jobs)\/.*|\/api\/v1\/library/, (route) => route.request().resourceType() === "image" ? route.continue() : route.fulfill({ status: 500, json: { detail: `Could not read /data/${"library-".repeat(12)}.json` } }));
+  // The source panel only has a place from 1181px up.
+  await page.setViewportSize({ width: 1181, height: 900 });
   await page.locator(".panel-tabs").getByText("Media", { exact: true }).click();
   await check(".source-error", [1181, 1440]);
   await open(page, "Library");
@@ -371,7 +375,6 @@ for (const credit of [null, "@creator"]) test(`opening a project ${credit ? "wit
     if (credit) await expect(page.locator(".viewer-credit")).toHaveText(credit);
     expect(await top(), `at ${width}px`).toEqual(before);
   }
-  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("the viewer's controls stay in their own column at every width", async ({ page }) => {
@@ -513,7 +516,7 @@ test("a focus ring is never cut off by the part that holds its control", async (
   const row = page.locator("[data-job-id]").getByRole("button", { name: "Open", exact: true });
   if (await row.count()) {
     await row.last().click();
-    await expect(page.locator(".source-strip, .source-state").first()).toBeVisible();
+    await expect(page.locator(".workspace-grid:not([aria-busy])")).toBeVisible();
     expect(await cut(), "Workspace").toEqual([]);
   }
   await open(page, "Shorts Editor");
@@ -615,6 +618,8 @@ test("an older script project lists its source as text, not as cards", async ({ 
   const row = page.locator("[data-job-id]").getByRole("button", { name: "Open", exact: true });
   test.skip(await row.count() === 0, "needs a project");
   await row.last().click();
+  // The source panel only has a place from 1181px up.
+  await page.setViewportSize({ width: 1280, height: 720 });
   const list = page.locator(".beat-source-list");
   await expect(list.getByRole("listitem")).toHaveCount(3);
   await expect(list.getByRole("button")).toHaveCount(0);
