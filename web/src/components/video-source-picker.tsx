@@ -16,7 +16,7 @@ export function humanFileSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function VideoSourcePicker({ mode, onModeChange, file, onFile, url, onUrl, children, downloadAction }: {
+export function VideoSourcePicker({ mode, onModeChange, file, onFile, url, onUrl, children, downloadAction, errorId }: {
   mode: VideoSourceMode;
   onModeChange: (mode: VideoSourceMode) => void;
   file: File | null;
@@ -25,6 +25,8 @@ export function VideoSourcePicker({ mode, onModeChange, file, onFile, url, onUrl
   onUrl: (url: string) => void;
   children?: ReactNode;
   downloadAction?: ReactNode;
+  /** The message about this source, when its choice was refused. */
+  errorId?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -79,9 +81,9 @@ export function VideoSourcePicker({ mode, onModeChange, file, onFile, url, onUrl
     {mode === "file" && <div id={`${tabsId}-source-file-panel`} role="tabpanel" aria-labelledby={`${tabsId}-source-file-tab`}><div className={`drop-zone ${file ? "has-file" : ""} ${fileNearby ? "file-nearby" : ""} ${dragActive ? "drag-active" : ""}`} role="group" aria-label="Local video source" aria-describedby={instructionsId} onDragEnter={(event) => { event.preventDefault(); dragDepth.current += 1; setDragActive(true); }} onDragOver={(event) => { event.preventDefault(); setDragActive(true); }} onDragLeave={(event) => { event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (dragDepth.current === 0) setDragActive(false); }} onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragActive(false); if (event.dataTransfer.files.length > 1) { onFile(null, "Choose one video file at a time."); return; } select(event.dataTransfer.files[0]); }}>
       <input ref={input} type="file" accept={VIDEO_ACCEPT} aria-label="Choose video file" hidden onChange={(event) => { select(event.target.files?.[0]); event.currentTarget.value = ""; }} />
       <span id={instructionsId} className="sr-only">Use Browse files to choose one video, or drop one video here.</span>
-      {file ? <><Film size={25} /><strong title={file.name}>{file.name}</strong><span>{humanFileSize(file.size)} · ready to validate</span><div className="source-actions"><button type="button" onClick={() => input.current?.click()}>Choose another</button><button type="button" onClick={() => onFile(null)}>Remove</button></div></> : <><UploadCloud size={26} /><strong>Drop a video here</strong><span>MP4, MOV, WebM, MKV, M4V or AVI</span><Button type="button" onClick={() => input.current?.click()}>Browse files</Button></>}
+      {file ? <><Film size={25} /><strong title={file.name}>{file.name}</strong><span>{humanFileSize(file.size)} · ready to validate</span><div className="source-actions"><button type="button" onClick={() => input.current?.click()}>Choose another</button><button type="button" onClick={() => onFile(null)}>Remove</button></div></> : <><UploadCloud size={26} /><strong>Drop a video here</strong><span>MP4, MOV, WebM, MKV, M4V or AVI</span><Button type="button" aria-describedby={errorId} onClick={() => input.current?.click()}>Browse files</Button></>}
     </div></div>}
-    {mode === "url" && <div id={`${tabsId}-source-url-panel`} role="tabpanel" aria-labelledby={`${tabsId}-source-url-tab`}><div className="field"><label className="field-label" htmlFor="source-youtube-url">YouTube URL</label><input id="source-youtube-url" type="url" value={url} onChange={(event) => onUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=..." /><small>Public YouTube links only. DRM and access controls are never bypassed.</small>{downloadAction}</div></div>}
+    {mode === "url" && <div id={`${tabsId}-source-url-panel`} role="tabpanel" aria-labelledby={`${tabsId}-source-url-tab`}><div className="field"><label className="field-label" htmlFor="source-youtube-url">YouTube URL</label><input id="source-youtube-url" type="url" value={url} aria-invalid={errorId ? true : undefined} aria-describedby={errorId} onChange={(event) => onUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=..." /><small>Public YouTube links only. DRM and access controls are never bypassed.</small>{downloadAction}</div></div>}
     {mode === "library" && <div id={`${tabsId}-source-library-panel`} role="tabpanel" aria-labelledby={`${tabsId}-source-library-tab`}>{children}</div>}
   </div>;
 }

@@ -13,6 +13,9 @@ import { MUSIC_THEME_LABELS, MusicHookFormatPicker, MusicLyricAnimationPicker } 
 import { EmojiModeControls, HeadingStyleControls, SpeechSubtitleStyleControls, VideoFilterPicker } from "./speech-style-controls";
 import { CAPTION_PRESETS, DEFAULT_CAPTION_PRESET, DEFAULT_EMOJI_MODE, DEFAULT_HEADING_STYLE, DEFAULT_VIDEO_FILTER, EMOJI_MODES, HEADING_STYLES, VIDEO_FILTERS, labelOf, musicEditingPresentation, speechEditingPresentation } from "../editing-presets";
 
+const FORM_ERROR_ID = "create-form-error";
+type ErrorField = "source" | "minDuration" | "maxDuration" | "musicTrackUrl";
+
 const RECENT_FOLDER_KEY = "s6-cut.recent-library-folder";
 const PROVIDER_CALLOUT_DISMISSED_KEY = "s6-cut.provider-callout-dismissed";
 const MUSIC_PROFILE_NOTE = "Music / sung vocals always uses Smart transcription locally. VAD disabled; word timestamps retained. Sung words may still be missed or hallucinated, so review outputs.";
@@ -95,7 +98,11 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
   const [youtubeMetadataChoice, setYoutubeMetadataChoice] = useState<boolean | null>(null);
   const [subscribeAnimation, setSubscribeAnimation] = useState<SubscribeAnimationConfig>(DEFAULT_SUBSCRIBE_ANIMATION);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<{ message: string; field?: ErrorField } | null>(null);
+  const setError = (message: string | null, field?: ErrorField) => setFormError(message ? { message, field } : null);
+  // The one alert describes the field it is about, until that field is edited.
+  const errorProps = (field: ErrorField) => formError?.field === field ? { "aria-invalid": true, "aria-describedby": FORM_ERROR_ID } : {};
+  const clearError = (...fields: ErrorField[]) => { if (formError?.field && fields.includes(formError.field)) setFormError(null); };
   const [providerCalloutDismissed, setProviderCalloutDismissed] = useState(() => {
     try {
       return localStorage.getItem(PROVIDER_CALLOUT_DISMISSED_KEY) === "true";
@@ -154,21 +161,23 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
     const requestedCount = batchMode === "high_volume"
       ? Math.min(500, Math.max(1, highVolumeCountValue))
       : count;
-    if (sourceType === "file" && !file) return setError("Choose a local video first.");
+    if (sourceType === "file" && !file) return setError("Choose a local video first.", "source");
     if (sourceType === "url") {
-      if (!url.trim()) return setError("Paste a supported YouTube URL first.");
-      if (!isYouTubeUrl(url)) return setError("Only public HTTPS YouTube URLs are supported.");
+      if (!url.trim()) return setError("Paste a supported YouTube URL first.", "source");
+      if (!isYouTubeUrl(url)) return setError("Only public HTTPS YouTube URLs are supported.", "source");
     }
       if (!Number.isFinite(requestedCount) || !Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > (batchMode === "high_volume" ? 500 : 30)) return setError(batchMode === "high_volume" ? "High-volume batches support 1–500 requested outputs." : "Standard batches support 1–30 requested outputs.");
       setCount(requestedCount);
       if (batchMode === "high_volume") setHighVolumeCount(String(requestedCount));
-      if (!Number.isFinite(minDuration) || minDuration < 8) return setError("Minimum seconds must be at least 8.");
-      if (minDuration > 120) return setError("Minimum seconds must be at most 120.");
-      if (!Number.isFinite(maxDuration) || maxDuration <= minDuration) return setError("Maximum seconds must be greater than minimum seconds.");
-      if (contentFormat === "short" && maxDuration > 180) return setError("Short-form clips can be at most 180 seconds.");
+      if (!Number.isFinite(minDuration) || minDuration < 8) return setError("Minimum seconds must be at least 8.", "minDuration");
+      if (minDuration > 120) return setError("Minimum seconds must be at most 120.", "minDuration");
+      if (!Number.isFinite(maxDuration) || maxDuration <= minDuration) return setError("Maximum seconds must be greater than minimum seconds.", "maxDuration");
+      if (maxDuration < 10) return setError("Maximum seconds must be at least 10.", "maxDuration");
+      if (contentFormat === "short" && maxDuration > 180) return setError("Short-form clips can be at most 180 seconds.", "maxDuration");
+      if (maxDuration > 1800) return setError("Long-form clips can be at most 1800 seconds.", "maxDuration");
       if (sourceProfile === "music" && musicTopText.length > 100) return setError("Top text must be 100 characters or fewer.");
       if (sourceProfile === "music" && musicTrackFile && musicTrackUrl.trim()) return setError("Choose an MP3 upload or a YouTube song link, not both.");
-      if (sourceProfile === "music" && musicTrackUrl.trim() && !isYouTubeUrl(musicTrackUrl)) return setError("Only public HTTPS YouTube URLs are supported for the background song.");
+      if (sourceProfile === "music" && musicTrackUrl.trim() && !isYouTubeUrl(musicTrackUrl)) return setError("Only public HTTPS YouTube URLs are supported for the background song.", "musicTrackUrl");
       if (musicConfigurationMessage) return setError(musicConfigurationMessage);
     setSubmitting(true);
     try {
@@ -283,7 +292,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
         <div className="create-sheet">
         <div className="create-step source-step">
           <div className="step-label"><StepBadge step={1} /><h3 className="step-label-text">Add source</h3></div>
-          <VideoSourcePicker mode={sourceType} onModeChange={(next) => { setError(null); setSourceType(next as "file" | "url"); }} file={file} onFile={(next, pickerError) => { setFile(next); setSourceDuration(null); if (pickerError) setError(pickerError); else setError(null); }} url={url} onUrl={setUrl} downloadAction={<VideoOnlyDownload url={url} />} />
+          <VideoSourcePicker mode={sourceType} onModeChange={(next) => { setError(null); setSourceType(next as "file" | "url"); }} file={file} onFile={(next, pickerError) => { setFile(next); setSourceDuration(null); setError(pickerError ?? null, "source"); }} url={url} onUrl={(next) => { clearError("source"); setUrl(next); }} errorId={formError?.field === "source" ? FORM_ERROR_ID : undefined} downloadAction={<VideoOnlyDownload url={url} />} />
           {healthChecked && <div className="engine-summary">
             <span className={`engine-dot ${health?.status || "offline"}`} aria-hidden="true" />
             <strong>{health?.status === "ready" ? "Local engine ready" : health ? "Local fallback mode" : "Local engine unavailable"}</strong>
@@ -310,7 +319,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
             <FieldGroup title="Format">
               <div className="segmented mode-tabs format-tabs" aria-label="Content format">
                 <button type="button" aria-pressed={contentFormat === "short"} className={contentFormat === "short" ? "active" : ""} onClick={() => { setContentFormat("short"); setAspectRatio("9:16"); }}>Short form · 9:16</button>
-                <button type="button" aria-pressed={contentFormat === "long"} className={contentFormat === "long" ? "active" : ""} disabled={sourceProfile === "music"} onClick={() => { setContentFormat("long"); setAspectRatio("16:9"); }}>Long form · 16:9</button>
+                <button type="button" aria-pressed={contentFormat === "long"} className={contentFormat === "long" ? "active" : ""} disabled={sourceProfile === "music"} onClick={() => { clearError("maxDuration"); setContentFormat("long"); setAspectRatio("16:9"); }}>Long form · 16:9</button>
               </div>
               <Field label={contentFormat === "long" ? "Scenes requested" : "Clips requested"} hint={batchMode === "high_volume" ? "1–500" : undefined}>
                 {batchMode === "standard" ? <div className="count-control"><button type="button" disabled={count <= 1} onClick={() => setCount(Math.max(1, count - 1))} aria-label="Fewer clips">−</button><strong aria-live="polite">{count}</strong><button type="button" disabled={count >= 30} onClick={() => setCount(Math.min(30, count + 1))} aria-label="More clips">+</button></div> : <div className="high-volume-count-field"><input className="high-volume-count-input" aria-label={contentFormat === "long" ? "Scenes requested" : "Clips requested"} type="text" inputMode="numeric" value={highVolumeCount} aria-invalid={highVolumeCount.trim() !== "" && !/^-?[0-9]+$/.test(highVolumeCount.trim())} onChange={(event) => {
@@ -436,8 +445,8 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
           <div className="create-option-list">
             {sourceProfile === "music" && <OptionRow id="song" title="Background song" summary={musicTrackSummary} open={openRows.has("song")} onToggle={() => toggleRow("song")}>
               <p className="field-group-hint">Optional · upload an MP3 or paste a public YouTube song URL. Choose whether the song replaces or accompanies the video audio.</p>
-              <label className="field"><span className="field-label">MP3 upload</span><input ref={musicTrackInput} aria-label="Background song MP3" type="file" accept="audio/mpeg,.mp3" onChange={(event) => { const next = event.target.files?.[0] || null; setMusicTrackFile(next); if (next) setMusicTrackUrl(""); }} /><small>{musicTrackFile?.name || "MP3 audio only"}</small>{musicTrackFile && <button type="button" className="button button-quiet" onClick={() => { setMusicTrackFile(null); if (musicTrackInput.current) musicTrackInput.current.value = ""; }}>Remove song</button>}</label>
-              <Field label="YouTube song URL"><input aria-label="YouTube song URL" type="url" value={musicTrackUrl} onChange={(event) => { setMusicTrackUrl(event.target.value); if (event.target.value) { setMusicTrackFile(null); if (musicTrackInput.current) musicTrackInput.current.value = ""; } }} placeholder="https://www.youtube.com/watch?v=..." /></Field>
+              <label className="field"><span className="field-label">MP3 upload</span><input ref={musicTrackInput} aria-label="Background song MP3" type="file" accept="audio/mpeg,.mp3" onChange={(event) => { const next = event.target.files?.[0] || null; setMusicTrackFile(next); if (next) { clearError("musicTrackUrl"); setMusicTrackUrl(""); } }} /><small>{musicTrackFile?.name || "MP3 audio only"}</small>{musicTrackFile && <button type="button" className="button button-quiet" onClick={() => { setMusicTrackFile(null); if (musicTrackInput.current) musicTrackInput.current.value = ""; }}>Remove song</button>}</label>
+              <Field label="YouTube song URL"><input aria-label="YouTube song URL" type="url" value={musicTrackUrl} {...errorProps("musicTrackUrl")} onChange={(event) => { clearError("musicTrackUrl"); setMusicTrackUrl(event.target.value); if (event.target.value) { setMusicTrackFile(null); if (musicTrackInput.current) musicTrackInput.current.value = ""; } }} placeholder="https://www.youtube.com/watch?v=..." /></Field>
               <div className="field"><span className="field-label">Audio</span><div role="group" aria-label="Music audio mode" className="segmented mode-tabs"><button type="button" aria-pressed={musicAudioMode === "song_only"} className={musicAudioMode === "song_only" ? "active" : ""} disabled={!musicTrackFile && !musicTrackUrl.trim()} onClick={() => setMusicAudioMode("song_only")}>Song only</button><button type="button" aria-pressed={musicAudioMode === "mix_original"} className={musicAudioMode === "mix_original" ? "active" : ""} disabled={!musicTrackFile && !musicTrackUrl.trim()} onClick={() => setMusicAudioMode("mix_original")}>Original audio + song</button><button type="button" aria-pressed={musicAudioMode === "replace_music_keep_voice"} className={musicAudioMode === "replace_music_keep_voice" ? "active" : ""} onClick={() => setMusicAudioMode("replace_music_keep_voice")}>Keep voice, replace background music</button></div>{!musicTrackFile && !musicTrackUrl.trim() && <small>Add a song to choose how audio is combined. Keep voice works without a replacement song.</small>}{musicAudioMode === "mix_original" && <small>Original audio at full volume · song at {musicSongVolume}% volume</small>}{musicAudioMode === "replace_music_keep_voice" && <small>{musicTrackFile || musicTrackUrl.trim() ? `Keep the voice · replacement song at ${musicSongVolume}% volume` : "Keep the voice without a replacement song."}</small>}</div>
               {(musicAudioMode === "mix_original" || musicAudioMode === "replace_music_keep_voice") && <label className="field"><span className="field-label">Background song volume · {musicSongVolume}%</span><input type="range" aria-label="Background song volume" aria-describedby="music-song-volume-help" min="0" max="100" step="1" value={musicSongVolume} disabled={!musicTrackFile && !musicTrackUrl.trim()} onChange={(event) => setMusicSongVolume(Number(event.target.value))} /><small id="music-song-volume-help">For clearer voices, try 10–15%. Lower further for quiet speech or a loud song. 0% mutes the replacement song. This level stays fixed throughout the clip.</small></label>}
               <Field label="Song speed"><select aria-label="Song speed" value={musicTrackSpeed} onChange={(event) => setMusicTrackSpeed(event.target.value)}><option value="1">Standard speed</option><option value="1.25">Speed up · 1.25×</option><option value="1.5">Sped-up · 1.5×</option><option value="0.85">Slow down · 0.85×</option><option value="0.75">Slowed · 0.75×</option></select></Field>
@@ -448,7 +457,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
             <OptionRow id="advanced" title="Advanced controls" summary={advancedSummary} open={openRows.has("advanced")} onToggle={() => toggleRow("advanced")}>
               <div className="advanced-grid">
                 <Field label="Aspect"><select value={aspectRatio} disabled={contentFormat === "long"} onChange={(event) => setAspectRatio(event.target.value)}><option>9:16</option><option>1:1</option><option>16:9</option><option>4:5</option></select></Field>
-                <Field label="Minimum seconds"><input type="number" min={8} max={120} value={minDuration} onChange={(event) => setMinDuration(Number(event.target.value))} /></Field><Field label="Maximum seconds"><input type="number" min={10} max={contentFormat === "long" ? 1800 : 180} value={maxDuration} onChange={(event) => setMaxDuration(Number(event.target.value))} /></Field>
+                <Field label="Minimum seconds"><input type="number" min={8} max={120} value={minDuration} {...errorProps("minDuration")} onChange={(event) => { clearError("minDuration", "maxDuration"); setMinDuration(Number(event.target.value)); }} /></Field><Field label="Maximum seconds"><input type="number" min={10} max={contentFormat === "long" ? 1800 : 180} value={maxDuration} {...errorProps("maxDuration")} onChange={(event) => { clearError("maxDuration"); setMaxDuration(Number(event.target.value)); }} /></Field>
               </div>
               {libraryOverlaysSupported && <label className="subtitle-toggle"><input type="checkbox" aria-label="Use eligible Library B-roll" checked={libraryOverlaysEnabled} onChange={(event) => setLibraryOverlaysEnabled(event.target.checked)} /><span><strong>Use eligible Library B-roll</strong><small>Off by default. Only manually imported images or videos explicitly marked eligible are considered. A job keeps the same choices through retries.</small></span></label>}
             </OptionRow>
@@ -456,7 +465,7 @@ export function ProjectsView({ health, healthChecked = true, providersLoaded = t
           <div className="create-actions">
             {musicConfigurationMessage && <p className="form-error" role="status">{musicConfigurationMessage}</p>}
             {!musicConfigurationMessage && musicFeasibilityMessage && <p className="form-hint" role="status">{musicFeasibilityMessage}</p>}
-            {error && <p className="form-error" role="alert">{error}</p>}
+            {formError && <p id={FORM_ERROR_ID} className="form-error" role="alert">{formError.message}</p>}
             <Button variant="primary" className="create-button" disabled={submitting || health?.ffmpeg === false || Boolean(musicConfigurationMessage)} onClick={submit}>{submitting ? "Creating…" : <><Plus size={16} /> {`Create ${activeCount} ${contentFormat === "long" ? "landscape clip" : "short clip"}${activeCount === 1 ? "" : "s"}`}</>}</Button>
           </div>
         </div>

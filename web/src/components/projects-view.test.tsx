@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Health, Job, Project, ProviderProfile } from "../types";
 import { ProjectsView } from "./projects-view";
@@ -254,6 +254,86 @@ describe("Projects create flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /Create 5 landscape clips/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Minimum seconds must be at most 120.");
     expect(mockCreateClipJob).not.toHaveBeenCalled();
+  });
+
+  it("ties each refused value to its own field until that field is edited", async () => {
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+    openOptions();
+    const create = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Create 5/i })); });
+
+    await create();
+    expect(screen.getByRole("button", { name: "Browse files" })).toHaveAccessibleDescription("Choose a local video first.");
+
+    fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
+    const url = screen.getByRole("textbox", { name: "YouTube URL" });
+    const minimum = screen.getByLabelText("Minimum seconds");
+    const maximum = screen.getByLabelText("Maximum seconds");
+    const fields = [url, minimum, maximum];
+    const expectOnly = (field: HTMLElement | null, message = "") => {
+      for (const each of fields) {
+        expect(each).toHaveAccessibleDescription(each === field ? message : "");
+        if (each === field) expect(each).toBeInvalid(); else expect(each).not.toHaveAttribute("aria-invalid");
+      }
+    };
+    expectOnly(null);
+    await create();
+    expectOnly(url, "Paste a supported YouTube URL first.");
+    fireEvent.change(url, { target: { value: "https://example.com/video" } });
+    expectOnly(null);
+    await create();
+    fireEvent.change(minimum, { target: { value: "9" } });
+    expectOnly(url, "Only public HTTPS YouTube URLs are supported.");
+    fireEvent.change(url, { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+
+    fireEvent.change(minimum, { target: { value: "4" } });
+    await create();
+    fireEvent.change(maximum, { target: { value: "70" } });
+    expectOnly(minimum, "Minimum seconds must be at least 8.");
+    fireEvent.change(minimum, { target: { value: "90" } });
+    fireEvent.change(maximum, { target: { value: "60" } });
+    await create();
+    expectOnly(maximum, "Maximum seconds must be greater than minimum seconds.");
+    // Either bound can settle a range, so lowering the minimum clears it too.
+    fireEvent.change(minimum, { target: { value: "8" } });
+    expectOnly(null);
+    // The engine's own limits, caught here so the field can name them.
+    fireEvent.change(maximum, { target: { value: "9" } });
+    await create();
+    expectOnly(maximum, "Maximum seconds must be at least 10.");
+    fireEvent.change(maximum, { target: { value: "1801" } });
+    await create();
+    expectOnly(maximum, "Short-form clips can be at most 180 seconds.");
+    fireEvent.click(screen.getByRole("button", { name: /^Long form/ }));
+    expectOnly(null);
+    await create();
+    expectOnly(maximum, "Long-form clips can be at most 1800 seconds.");
+    fireEvent.change(maximum, { target: { value: "1800" } });
+    expectOnly(null);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mockCreateClipJob).not.toHaveBeenCalled();
+  });
+
+  it("ties a refused song link to the song field", async () => {
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+    openOptions();
+    fireEvent.click(screen.getByRole("button", { name: /Music mode/i }));
+    openOptions();
+    fireEvent.click(screen.getByRole("tab", { name: "YouTube" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "YouTube URL" }), { target: { value: "https://www.youtube.com/watch?v=fixture" } });
+    const song = screen.getByLabelText("YouTube song URL");
+    fireEvent.change(song, { target: { value: "https://example.com/song" } });
+    const create = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Create 5/i })); });
+    await create();
+    expect(song).toBeInvalid();
+    expect(song).toHaveAccessibleDescription("Only public HTTPS YouTube URLs are supported for the background song.");
+    fireEvent.change(song, { target: { value: "https://example.com/other" } });
+    expect(song).not.toHaveAttribute("aria-invalid");
+    await create();
+    expect(song).toBeInvalid();
+    // An MP3 replaces the refused link.
+    fireEvent.change(screen.getByLabelText("Background song MP3"), { target: { files: [new File(["song"], "song.mp3", { type: "audio/mpeg" })] } });
+    expect(song).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("uses Smart transcription and keeps sung lyrics enabled without a subtitle toggle", async () => {
