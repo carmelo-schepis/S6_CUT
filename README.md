@@ -59,6 +59,14 @@ The installer downloads S6_cut into `~/s6_cut`, creates `.env` on first run, bui
 
 On Linux/macOS, if the default engine port `8001` or frontend port `8080` is occupied, the installer retries using a free loopback port and saves it in `.env`. Open the Frontend URL printed when installation finishes; it includes any newly assigned web port. Explicitly exported ports and custom `.env` ports are respected; resolve conflicts for those by changing `S6_ENGINE_PORT` or `S6_PORT` yourself.
 
+The installer stops without changing anything if another folder's S6_cut already uses the same Docker project name (`s6-cut`), and prints the command to update that copy instead. To run a second copy on one machine, give it its own name and folder:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/carmelo-schepis/S6_CUT/main/install.sh | COMPOSE_PROJECT_NAME=s6-cut-2 S6_INSTALL_DIR=~/s6_cut_2 bash
+```
+
+The name is saved in that copy's `.env`. On Windows, set `$env:COMPOSE_PROJECT_NAME`, and choose free ports for the second copy with `S6_PORT` and `S6_ENGINE_PORT` in its `.env`.
+
 Git is optional: the installer uses your existing Git installation when available, or runs Git inside Docker automatically. Node.js, Python, FFmpeg, and the other application dependencies are installed inside the application containers.
 
 Requirements: a running Docker Engine or Docker Desktop with Compose v2.3 or newer on Linux/macOS or Compose 2.26 or newer on Windows, curl for the Linux/macOS download command, and enough storage for the application images, source media, models, and renders. 8 GB RAM is recommended. The installer does not install Docker.
@@ -185,6 +193,7 @@ Copy `.env.example` to `.env`. Important values:
 | --- | --- | --- |
 | `S6_PORT` | `127.0.0.1:8080` | Published web address and port. A numeric override publishes on all host interfaces. |
 | `S6_ENGINE_PORT` | `8001` | Engine API port for debugging. Publishes to `127.0.0.1`. See [local-only access on Linux](#local-only-access-on-linux). |
+| `COMPOSE_PROJECT_NAME` | `s6-cut` | Docker project name. A second copy on the same machine needs its own. |
 | `S6_DATA_PATH` | `./data` | Persistent database, jobs, uploads, Library, cache, models, exports, and instance secrets |
 | `S6_WHISPER_MODEL` | `base` | CPU-friendly local Faster-Whisper model used for speech transcription and captions in Auto and Smart clips |
 | `S6_WHISPER_DEVICE` | `cpu` | Whisper device: `cpu`, `auto`, or `cuda` |

@@ -17,6 +17,7 @@
 #   S6_BRANCH         branch to track             (default: main)
 #   S6_START_TIMEOUT  seconds to wait for startup (default: 300)
 #   S6_FORCE_RECREATE force recreate containers   (default: false)
+#   COMPOSE_PROJECT_NAME  Docker project name     (default: s6-cut; a second copy needs its own)
 
 set -Eeuo pipefail
 
@@ -27,7 +28,10 @@ START_TIMEOUT="${S6_START_TIMEOUT:-300}"
 FORCE_RECREATE="${S6_FORCE_RECREATE:-false}"
 COMPOSE_FILE="compose.yaml"
 DEFAULT_WEB_BINDING="127.0.0.1:8080"
+DEFAULT_PROJECT="s6-cut" # the name in compose.yaml
+INSTALL_COMMAND="curl -fsSL https://raw.githubusercontent.com/carmelo-schepis/S6_CUT/main/install.sh"
 CURRENT_STEP="starting"
+[[ "$INSTALL_DIR" == /* ]] || INSTALL_DIR="$PWD/$INSTALL_DIR"
 GIT_VIA_DOCKER=false
 GIT_IMAGE="alpine/git:2.54.0@sha256:4fac439ee3b9204bec99c712b8a15942999632458f716ae8149fbb97cb760cd4"
 
@@ -137,6 +141,34 @@ check_prerequisites() {
   fi
 }
 
+# Compose finds containers by project name, not by folder. Starting a second
+# folder under the same name would replace the first installation's containers.
+check_other_installation() {
+  CURRENT_STEP="checking for another S6_cut installation"
+  local project="${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}" owners owner target
+  if [[ -d "$INSTALL_DIR" ]]; then
+    project="$(cd "$INSTALL_DIR" && read_env COMPOSE_PROJECT_NAME "$DEFAULT_PROJECT")"
+  fi
+  [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
+    || die "COMPOSE_PROJECT_NAME '$project' is not valid. Use lowercase letters, digits, dashes, and underscores, starting with a letter or digit."
+  owners="$(docker ps -a --filter "label=com.docker.compose.project=$project" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}')"
+  while IFS= read -r owner; do
+    # -ef also matches the same folder reached through a symlink.
+    [[ -z "$owner" || "$owner" == "$INSTALL_DIR" || "$owner" -ef "$INSTALL_DIR" ]] && continue
+    printf -v target '%q' "$INSTALL_DIR"
+    die "Another S6_cut already uses the Docker project name '$project', from $owner.
+  Installing into $INSTALL_DIR would replace its containers, so nothing was changed.
+
+  To update that copy:
+    $INSTALL_COMMAND | S6_INSTALL_DIR=$(printf '%q' "$owner") bash
+  To install a second copy beside it:
+    $INSTALL_COMMAND | COMPOSE_PROJECT_NAME=$project-2 S6_INSTALL_DIR=$target bash
+  If you moved or deleted that folder, remove its old containers (this keeps your data), then install again:
+    docker compose -p $project down"
+  done <<< "$owners"
+}
+
 # --- repository ----------------------------------------------------------------
 
 repository_git() {
@@ -151,9 +183,6 @@ repository_git() {
 
 prepare_repository() {
   CURRENT_STEP="downloading S6_cut"
-  if [[ "$INSTALL_DIR" != /* ]]; then
-    INSTALL_DIR="$PWD/$INSTALL_DIR"
-  fi
   if [[ -d "$INSTALL_DIR/.git" ]]; then
     ok "S6_cut repository found at $INSTALL_DIR"
     if (cd "$INSTALL_DIR" && repository_git fetch --quiet origin); then
@@ -190,6 +219,11 @@ prepare_environment() {
   else
     warn ".env.example is missing; using the built-in defaults."
     ok "Configuration ready (defaults)"
+  fi
+  # Without this, a later 'docker compose' command here would act on the default project.
+  if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]] && ! grep -q '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null; then
+    printf '\n# Docker project name chosen at install; keeps this copy separate from others.\nCOMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME" >> .env
+    ok "Docker project name $COMPOSE_PROJECT_NAME saved in .env"
   fi
 }
 
@@ -284,6 +318,12 @@ start_containers() {
     printf '\n# Installer-selected port: the default %s was occupied.\n%s=%s\n' "$target" "$name" "$assigned_binding" >> .env
     ok "$service host port $assigned_port saved in .env"
   done
+  # Docker picks a new port 0 address at every start, so a restart or reboot would
+  # move the app. Recreate the containers on the saved ports.
+  if [[ "$recover_engine" == true || "$recover_web" == true ]]; then
+    step "Restarting on the saved ports..."
+    docker compose up -d --no-build
+  fi
   ok "Containers started"
 }
 
@@ -364,6 +404,7 @@ main() {
   info "S6_cut Installer"
   check_os
   check_prerequisites
+  check_other_installation
   prepare_repository
   prepare_environment
   start_containers

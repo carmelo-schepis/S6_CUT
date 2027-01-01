@@ -96,6 +96,44 @@ else {
     Write-Ok "Git found"
 }
 
+# --- other installations ------------------------------------------------------
+
+# Compose finds containers by project name, not by folder. Starting a second
+# folder under the same name would replace the first installation's containers.
+$CurrentStep = "checking for another S6_cut installation"
+$ProjectName = $env:COMPOSE_PROJECT_NAME
+$EnvPath = Join-Path $InstallDir ".env"
+if (-not $ProjectName -and (Test-Path -LiteralPath $EnvPath)) {
+    foreach ($Line in Get-Content -LiteralPath $EnvPath) {
+        if ($Line -cmatch '^\s*COMPOSE_PROJECT_NAME\s*[:=]\s*["'']?([^"''\s#]+)') { $ProjectName = $Matches[1] }
+    }
+}
+if (-not $ProjectName) { $ProjectName = "s6-cut" } # the name in compose.yaml
+if ($ProjectName -cnotmatch '^[a-z0-9][a-z0-9_-]*$') {
+    Die "COMPOSE_PROJECT_NAME '$ProjectName' is not valid. Use lowercase letters, digits, dashes, and underscores, starting with a letter or digit."
+}
+# Go raw strings: Windows PowerShell 5.1 drops double quotes inside native arguments.
+$Owners = @(docker ps -a --filter "label=com.docker.compose.project=$ProjectName" --format '{{.Label `com.docker.compose.project.working_dir`}}')
+if ($LASTEXITCODE -ne 0) {
+    Die "Could not list the existing Docker containers. Check 'docker ps -a' and re-run the install command."
+}
+$OtherInstall = $Owners | Where-Object { $_ -and $_.TrimEnd('\', '/') -ine $InstallDir.TrimEnd('\', '/') } | Select-Object -First 1
+if ($OtherInstall) {
+    $InstallCommand = "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/carmelo-schepis/S6_CUT/main/Install-S6_CUT.ps1))) -InstallDir"
+    Die @"
+Another S6_cut already uses the Docker project name '$ProjectName', from $OtherInstall.
+  Installing into $InstallDir would replace its containers, so nothing was changed.
+
+  To update that copy:
+    $InstallCommand '$OtherInstall'
+  To install a second copy beside it, on its own ports:
+    `$env:COMPOSE_PROJECT_NAME='$ProjectName-2'; `$env:S6_PORT='127.0.0.1:8081'; `$env:S6_ENGINE_PORT='8002'
+    $InstallCommand '$InstallDir'
+  If you moved or deleted that folder, remove its old containers (this keeps your data), then install again:
+    docker compose -p $ProjectName down
+"@
+}
+
 # --- repository ----------------------------------------------------------------
 
 function Invoke-RepositoryGit {
@@ -159,6 +197,11 @@ elseif (Test-Path ".env.example") {
 else {
     Write-Warn ".env.example is missing; using the built-in defaults."
     Write-Ok "Configuration ready (defaults)"
+}
+# Without this, a later 'docker compose' command here would act on the default project.
+if ($env:COMPOSE_PROJECT_NAME -and -not ((Test-Path ".env") -and (Select-String -Path ".env" -Pattern '^\s*COMPOSE_PROJECT_NAME\s*[:=]' -CaseSensitive -Quiet))) {
+    Add-Content -Path ".env" -Encoding Ascii -Value "`r`n# Docker project name chosen at install; keeps this copy separate from others.`r`nCOMPOSE_PROJECT_NAME=$env:COMPOSE_PROJECT_NAME"
+    Write-Ok "Docker project name $env:COMPOSE_PROJECT_NAME saved in .env"
 }
 
 function Get-NumericPort {

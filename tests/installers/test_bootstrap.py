@@ -46,7 +46,7 @@ class BootstrapTests(unittest.TestCase):
                         S6_TEST_GIT=shutil.which("git"),
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         for name in ["S6_INSTALL_DIR", "S6_BRANCH", "S6_PORT", "S6_ENGINE_PORT",
-                     "S6_FORCE_RECREATE", "S6_START_TIMEOUT", "GIT_DIR", "GIT_WORK_TREE"]:
+                     "S6_FORCE_RECREATE", "S6_START_TIMEOUT", "COMPOSE_PROJECT_NAME", "GIT_DIR", "GIT_WORK_TREE"]:
             self.env.pop(name, None)
 
     def git(self, *args):
@@ -79,6 +79,9 @@ if sys.argv[1:3] == ['compose', 'up']:
         sys.exit(1)
 if sys.argv[1:] == ['compose', 'ps', '-q', '--status', 'running', 'engine']:
     print('engine-container')
+if sys.argv[1:3] == ['ps', '-a'] and os.environ.get('S6_TEST_OWNERS'):
+    owners = json.loads(os.environ['S6_TEST_OWNERS'])
+    print('\\n'.join(owners.get(sys.argv[4].rpartition('=')[2], [])))
 if sys.argv[1:4] == ['compose', 'port', 'engine']:
     print('127.0.0.1:' + os.environ.get('S6_ENGINE_PORT', '8001'))
 if sys.argv[1:4] == ['compose', 'port', 'web']:
@@ -255,14 +258,56 @@ if sys.argv[1:2] == ['run']:
         result = self.install()
         self.assertIn("Frontend: http://127.0.0.1:49152", result.stdout)
         starts = [call for call in self.calls() if call["args"][:2] == ["compose", "up"]]
-        self.assertEqual([call["web_binding"] for call in starts], ["127.0.0.1:8080", "127.0.0.1:0"])
-        self.assertIn("--no-build", starts[-1]["args"])
+        self.assertEqual([call["web_binding"] for call in starts], ["127.0.0.1:8080", "127.0.0.1:0", "127.0.0.1:49152"])
+        self.assertTrue(all("--no-build" in call["args"] for call in starts[1:]))
         requests = [call["args"] for call in self.calls() if call["tool"] == "curl"]
         self.assertTrue(requests)
         self.assertTrue(all("http://127.0.0.1:49152/api/health" in args for args in requests))
         config = (self.home / "s6_cut" / ".env").read_text()
         self.assertIn("S6_PORT=127.0.0.1:49152", config)
         self.assertIn("Frontend: http://127.0.0.1:49152", self.install().stdout)
+
+    def test_second_folder_does_not_replace_another_installation(self):
+        self.env["S6_TEST_OWNERS"] = json.dumps({"s6-cut": ["", "/srv/live copy/s6_cut"]})
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("from /srv/live copy/s6_cut", result.stderr)
+        self.assertIn("S6_INSTALL_DIR=/srv/live\\ copy/s6_cut bash", result.stderr)
+        self.assertIn("COMPOSE_PROJECT_NAME=s6-cut-2 ", result.stderr)
+        self.assertFalse((self.home / "s6_cut").exists())
+        self.assertFalse([c for c in self.calls() if c["args"][:2] == ["compose", "up"]])
+
+        # The suggested name installs beside it, and later runs keep that name.
+        self.env["COMPOSE_PROJECT_NAME"] = "s6-cut-2"
+        self.install()
+        config = self.home / "s6_cut" / ".env"
+        self.assertEqual(config.read_text().count("COMPOSE_PROJECT_NAME=s6-cut-2\n"), 1)
+        self.install()
+        self.assertEqual(config.read_text().count("COMPOSE_PROJECT_NAME="), 1)
+        del self.env["COMPOSE_PROJECT_NAME"]
+        self.install()
+
+    def test_update_accepts_its_own_containers_through_a_symlink(self):
+        self.install()
+        link = self.base / "link"
+        link.symlink_to(self.home / "s6_cut")
+        for owner in (self.home / "s6_cut", link):
+            with self.subTest(owner=owner):
+                self.env["S6_TEST_OWNERS"] = json.dumps({"s6-cut": [str(owner)]})
+                self.install()
+        self.assertNotIn("COMPOSE_PROJECT_NAME", (self.home / "s6_cut" / ".env").read_text())
+
+    def test_invalid_project_name_is_rejected_before_download(self):
+        self.env["COMPOSE_PROJECT_NAME"] = "S6 Cut"
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("COMPOSE_PROJECT_NAME 'S6 Cut' is not valid", result.stderr)
+        self.assertFalse((self.home / "s6_cut").exists())
+
+    def test_default_project_matches_compose_file(self):
+        self.assertIn("\nname: s6-cut\n", (ROOT / "compose.yaml").read_text())
+        self.assertIn('\nDEFAULT_PROJECT="s6-cut"', (ROOT / "install.sh").read_text())
+        self.assertIn('{ $ProjectName = "s6-cut" }', (ROOT / "Install-S6_CUT.ps1").read_text())
 
     def test_missing_git_downloads_and_updates_using_docker(self):
         (self.bin / "git").unlink()
