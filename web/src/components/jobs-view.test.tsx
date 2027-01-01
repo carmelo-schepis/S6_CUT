@@ -53,6 +53,19 @@ describe("a job's row", () => {
     expect(row({}, "").getByText("2 clips ready").tagName).toBe("STRONG");
   });
 
+  it("names pause controls with their project when multiple jobs are active", () => {
+    const active = (id: string, projectId: string) => ({
+      id, projectId, mode: "clip", state: "active", stageLabel: "Rendering", progress: 20,
+      style: "educational", warnings: [], error: null, downloadProgress: null,
+      sourceDurationSeconds: 100, clips: [], steps: [], updatedAt: new Date().toISOString(),
+    }) as unknown as Job;
+    render(<JobsView jobs={[active("j1", "p1"), active("j2", "p2")]}
+      projects={[{ id: "p1", name: "First film" }, { id: "p2", name: "Second film" }]}
+      onOpenProject={() => {}} onRefresh={async () => {}} />);
+    expect(screen.getByRole("button", { name: "Pause job: First film" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause job: Second film" })).toBeInTheDocument();
+  });
+
   it("draws each cut where it sits in the recording, a failed one on top", () => {
     const card = row({});
     const strip = card.getByRole("img", { name: "2 cuts from 1:40 of recording" });
