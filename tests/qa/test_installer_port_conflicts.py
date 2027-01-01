@@ -44,18 +44,22 @@ if [[ "$2" == port ]]; then
     else printf '%s\n' "$ASSIGNED_WEB"; fi
     exit 0
 fi
-printf '%s | engine=%s | web=%s\n' "$*" "${S6_ENGINE_PORT:-default}" "${S6_PORT:-default}" >> calls
+# Like Compose: an exported port wins, then the last value in .env.
+saved() { grep "^$1=" .env | tail -n1 | cut -d= -f2-; }
+engine="${S6_ENGINE_PORT:-$(saved S6_ENGINE_PORT)}"
+web="${S6_PORT:-$(saved S6_PORT)}"
+printf '%s | engine=%s | web=%s\n' "$*" "$engine" "$web" >> calls
 if [[ "$UNHEALTHY" == true ]]; then
     echo "dependency failed to start: container qa-stack-pot-provider-1 is unhealthy"
     exit 19
 fi
 if [[ "$RETRY_FAILS" == true && "${S6_ENGINE_PORT:-}" == 0 ]]; then exit 1; fi
-if [[ "$FAILURE" != none && "${S6_ENGINE_PORT:-}" != 0 ]]; then
+if [[ "$FAILURE" != none && "$engine" == "$CONFIG_PORT" ]]; then
     echo "Error response from daemon: 127.0.0.1:$CONFIG_PORT: $FAILURE"
     exit 17
 fi
 : > engine-running
-if [[ "$WEB_CONFLICT" == true && "${S6_PORT:-}" != 127.0.0.1:0 ]]; then
+if [[ "$WEB_CONFLICT" == true && "$web" == "$CONFIG_WEB" ]]; then
     echo "Error response from daemon: $WEB_ERROR_BINDING: address already in use"
     exit 17
 fi
@@ -74,7 +78,7 @@ fi
             ])
             env = {k: v for k, v in os.environ.items() if k not in ("S6_ENGINE_PORT", "S6_PORT")}
             env.update(PATH=str(root) + os.pathsep + env["PATH"],
-                       FAILURE=failure, CONFIG_PORT=port, ASSIGNED=assigned, ASSIGNED_WEB=assigned_web,
+                       FAILURE=failure, CONFIG_PORT=port, CONFIG_WEB=web_port, ASSIGNED=assigned, ASSIGNED_WEB=assigned_web,
                        INSPECT_FAILS="true" if inspect_fails else "false",
                        UNHEALTHY="true" if unhealthy else "false", DEPENDENCY_SERVICE=dependency_service,
                        RETRY_FAILS="true" if retry_fails else "false",
@@ -96,6 +100,9 @@ fi
                 self.assertTrue(config.startswith(original))
                 self.assertIn("effective=49152", result.stdout)
                 self.assertIn("compose up -d --force-recreate --no-build | engine=0", calls)
+                # Port 0 moves at every restart: the last start must use the saved port.
+                self.assertEqual(calls.splitlines()[-1],
+                                 "compose up -d --no-build | engine=49152 | web=127.0.0.1:8080")
                 self.assertEqual(calls.count("--build"), 1)
 
     def test_frontend_only_and_both_default_conflicts_recover(self):
@@ -117,7 +124,11 @@ fi
                 expected_retries = 1 if failure == "none" else 2
                 self.assertEqual(
                     retries, ["compose up -d --force-recreate --no-build"] * expected_retries
+                    + ["compose up -d --no-build"]
                 )
+                engine = "8001" if failure == "none" else "49152"
+                self.assertEqual(calls.splitlines()[-1],
+                                 f"compose up -d --no-build | engine={engine} | web=127.0.0.1:49153")
                 if failure != "none":
                     self.assertIn("S6_ENGINE_PORT=49152", config)
 

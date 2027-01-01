@@ -96,6 +96,67 @@ else {
     Write-Ok "Git found"
 }
 
+# --- other installations ------------------------------------------------------
+
+# Compose finds containers by project name, not by folder. Starting a second
+# folder under the same name would replace the first installation's containers.
+$CurrentStep = "checking for another S6_cut installation"
+
+# The project name Compose itself uses in the installation folder.
+function Get-ComposeProject {
+    Push-Location -LiteralPath $InstallDir
+    try { $Output = @(docker compose config --format json) }
+    finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) {
+        Die "Could not read the Docker Compose configuration in $InstallDir. Fix the error above and re-run the install command."
+    }
+    return (($Output -join [Environment]::NewLine) | ConvertFrom-Json).name
+}
+
+$ChosenProject = $env:COMPOSE_PROJECT_NAME
+$SavedProject = "s6-cut" # the name in compose.yaml
+if ($ChosenProject -and $ChosenProject -cnotmatch '^[a-z0-9][a-z0-9_-]*$') {
+    Die "COMPOSE_PROJECT_NAME '$ChosenProject' is not valid. Use lowercase letters, digits, dashes, and underscores, starting with a letter or digit."
+}
+if (Test-Path -LiteralPath (Join-Path $InstallDir "compose.yaml")) {
+    $env:COMPOSE_PROJECT_NAME = $null
+    try { $SavedProject = Get-ComposeProject }
+    finally { $env:COMPOSE_PROJECT_NAME = $ChosenProject }
+}
+$ProjectName = if ($ChosenProject) { $ChosenProject } else { $SavedProject }
+# Go raw strings: Windows PowerShell 5.1 drops double quotes inside native arguments.
+$Owners = @(docker ps -a --filter "label=com.docker.compose.project" --format '{{.Label `com.docker.compose.project`}}|{{.Label `com.docker.compose.project.working_dir`}}')
+if ($LASTEXITCODE -ne 0) {
+    Die "Could not list the existing Docker containers. Check 'docker ps -a' and re-run the install command."
+}
+$OtherInstall = $null
+foreach ($Line in $Owners) {
+    $Owner, $Folder = "$Line".Split('|', 2)
+    if (-not $Folder) { continue }
+    if ($Folder.TrimEnd('\', '/') -ine $InstallDir.TrimEnd('\', '/')) {
+        if ($Owner -ceq $ProjectName) { $OtherInstall = $Folder }
+    }
+    elseif ($Owner -cne $ProjectName) {
+        # Two projects started from one folder would share its database.
+        Die "The S6_cut in $InstallDir already uses the Docker project name '$Owner', so nothing was changed. To install a second copy as '$ProjectName', also choose a new folder with -InstallDir. To rename this copy, first run 'docker compose -p $Owner down' (this keeps your data)."
+    }
+}
+if ($OtherInstall) {
+    $InstallCommand = "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/carmelo-schepis/S6_CUT/main/Install-S6_CUT.ps1))) -InstallDir"
+    Die @"
+Another S6_cut already uses the Docker project name '$ProjectName', from $OtherInstall.
+  Installing into $InstallDir would replace its containers, so nothing was changed.
+
+  To update that copy:
+    $InstallCommand '$OtherInstall'
+  To install a second copy beside it, on its own ports:
+    `$env:COMPOSE_PROJECT_NAME='$ProjectName-2'; `$env:S6_PORT='127.0.0.1:8081'; `$env:S6_ENGINE_PORT='8002'
+    $InstallCommand '$InstallDir'
+  If you moved or deleted that folder, remove its old containers (this keeps your data), then install again:
+    docker compose -p $ProjectName down
+"@
+}
+
 # --- repository ----------------------------------------------------------------
 
 function Invoke-RepositoryGit {
@@ -159,6 +220,21 @@ elseif (Test-Path ".env.example") {
 else {
     Write-Warn ".env.example is missing; using the built-in defaults."
     Write-Ok "Configuration ready (defaults)"
+}
+# Without this, a later 'docker compose' command here would act on another copy.
+# Ports are saved with the name: this installer does not pick free ports by itself.
+# Compose uses the last value, so this also replaces earlier ones.
+if ($ChosenProject) {
+    $EnvLines = @(if (Test-Path ".env") { Get-Content ".env" })
+    $NewSettings = @(foreach ($Name in "COMPOSE_PROJECT_NAME", "S6_PORT", "S6_ENGINE_PORT") {
+        $Value = [Environment]::GetEnvironmentVariable($Name)
+        $Saved = $EnvLines | Where-Object { $_ -cmatch "^$Name=" } | Select-Object -Last 1
+        if ($Value -and "$Name=$Value" -cne $Saved) { "$Name=$Value" }
+    })
+    if ($NewSettings) {
+        Add-Content -Path ".env" -Encoding Ascii -Value (@("", "# Chosen at install; keeps this copy separate from others.") + $NewSettings)
+        Write-Ok "Saved in .env: $($NewSettings -join ', ')"
+    }
 }
 
 function Get-NumericPort {

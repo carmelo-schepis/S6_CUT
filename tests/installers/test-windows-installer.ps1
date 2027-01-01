@@ -13,11 +13,13 @@ $GitPath = (Microsoft.PowerShell.Core\Get-Command git -ErrorAction Stop).Source
 $OriginalLocation = Get-Location
 $OriginalPort = [Environment]::GetEnvironmentVariable("S6_PORT", "Process")
 $OriginalEnginePort = [Environment]::GetEnvironmentVariable("S6_ENGINE_PORT", "Process")
+$OriginalProject = [Environment]::GetEnvironmentVariable("COMPOSE_PROJECT_NAME", "Process")
 $TestRoot = Join-Path ([IO.Path]::GetTempPath()) ("S6 installer tests " + [guid]::NewGuid().ToString("N"))
 $SourceRepo = Join-Path $TestRoot "source with spaces"
 $script:MockScenario = "Success"
 $script:MockHealthUrls = @()
 $script:MockDockerCalls = @()
+$script:MockOwners = @{}
 $script:HideGit = $false
 $script:HideDocker = $false
 
@@ -57,6 +59,12 @@ function docker {
         return
     }
 
+    if ($Call.StartsWith("ps -a --filter label=com.docker.compose.project ")) {
+        foreach ($Project in $script:MockOwners.Keys) {
+            foreach ($Folder in $script:MockOwners[$Project]) { "$Project|$Folder" }
+        }
+        return
+    }
     if ($Call -eq "info" -and $script:MockScenario -eq "DockerUnavailable") {
         $global:LASTEXITCODE = 1
         return
@@ -75,10 +83,12 @@ function docker {
         # Mocked Compose resolution for this harness; this is not live install evidence.
         $WebBinding = "127.0.0.1:8080"
         $EnginePort = "8001"
+        $Project = "s6-cut"
         if (Test-Path -LiteralPath ".env") {
             foreach ($Line in Get-Content -LiteralPath ".env") {
                 if ($Line -cmatch '^\s*S6_PORT\s*[:=]\s*(.*?)\s*$') { $WebBinding = $Matches[1].Trim('"').Trim("'") }
                 if ($Line -cmatch '^\s*S6_ENGINE_PORT\s*[:=]\s*(.*?)\s*$') { $EnginePort = $Matches[1].Trim('"').Trim("'") }
+                if ($Line -cmatch '^\s*COMPOSE_PROJECT_NAME\s*[:=]\s*(.*?)\s*$') { $Project = $Matches[1] }
             }
         }
         if ($WebBinding -match '^\$\{WEB_PORT:-(?<fallback>\d+)\}$') {
@@ -96,7 +106,9 @@ function docker {
             $WebHost = $Matches.host
             $WebPort = $Matches.port
         }
+        if ($env:COMPOSE_PROJECT_NAME) { $Project = $env:COMPOSE_PROJECT_NAME }
         $Resolved = [PSCustomObject]@{
+            name = $Project
             services = [PSCustomObject]@{
                 web = [PSCustomObject]@{ ports = @([PSCustomObject]@{ target = 8080; published = $WebPort; host_ip = $WebHost }) }
                 engine = [PSCustomObject]@{ ports = @([PSCustomObject]@{ target = 8001; published = $EnginePort; host_ip = "127.0.0.1" }) }
@@ -149,6 +161,7 @@ try {
     New-Item -ItemType Directory -Path $TestRoot -Force | Out-Null
     New-TestRepository
 
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", $null, "Process")
     [Environment]::SetEnvironmentVariable("S6_PORT", $null, "Process")
     [Environment]::SetEnvironmentVariable("S6_ENGINE_PORT", $null, "Process")
     $DefaultPath = Join-Path $TestRoot "default install with spaces"
@@ -243,6 +256,49 @@ try {
     $CaseSensitive = Invoke-MockedInstall -Name "case-sensitive env" -Target $CasePath
     Assert-Equal "http://127.0.0.1:8080/api/health" $CaseSensitive.HealthUrls[0] "A lowercase .env key must not override the documented uppercase Compose variable."
 
+    $SecondPath = Join-Path $TestRoot "second copy"
+    $script:MockOwners = @{ "s6-cut" = @("", $DefaultPath) }
+    $Blocked = Invoke-MockedInstall -Name "second folder, same project" -Target $SecondPath
+    Assert-True ($Blocked.Error -and $Blocked.Error.Contains("from $DefaultPath.")) "A second folder must not replace another installation; got: $($Blocked.Error)"
+    Assert-True ($Blocked.Error.Contains("`$env:COMPOSE_PROJECT_NAME='s6-cut-2'")) "The message must show how to install a second copy; got: $($Blocked.Error)"
+    Assert-True (-not (Test-Path -LiteralPath $SecondPath)) "A blocked install must not create its folder."
+    Assert-True (-not ($Blocked.DockerCalls | Where-Object { $_.StartsWith("compose up ") })) "A blocked install reached docker compose up."
+    $Same = Invoke-MockedInstall -Name "update of the same folder" -Target ($DefaultPath.ToUpperInvariant() + "\")
+    Assert-Equal $null $Same.Error "An installation must be able to update its own containers."
+
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", "s6-cut-2", "Process")
+    [Environment]::SetEnvironmentVariable("S6_PORT", "127.0.0.1:18081", "Process")
+    [Environment]::SetEnvironmentVariable("S6_ENGINE_PORT", "18002", "Process")
+    $Second = Invoke-MockedInstall -Name "second copy" -Target $SecondPath
+    Assert-Equal $null $Second.Error "A second copy with its own project name should install."
+    $Second = Invoke-MockedInstall -Name "second copy again" -Target $SecondPath
+    Assert-Equal 1 @(Select-String -LiteralPath (Join-Path $SecondPath ".env") -Pattern '^COMPOSE_PROJECT_NAME=s6-cut-2$').Count "The project name must be saved once."
+    # A retry on other ports, for example because the first ones were taken.
+    [Environment]::SetEnvironmentVariable("S6_PORT", "127.0.0.1:18083", "Process")
+    $Second = Invoke-MockedInstall -Name "second copy on another port" -Target $SecondPath
+    Assert-Equal $null $Second.Error "A second copy should accept another port."
+    foreach ($Name in "COMPOSE_PROJECT_NAME", "S6_PORT", "S6_ENGINE_PORT") { [Environment]::SetEnvironmentVariable($Name, $null, "Process") }
+    $Second = Invoke-MockedInstall -Name "second copy update" -Target $SecondPath
+    Assert-Equal $null $Second.Error "The saved project name should be used on update."
+    Assert-Equal "http://127.0.0.1:18083/api/health" $Second.HealthUrls[0] "The second copy's ports should be kept on update."
+    Assert-True ($Second.Output -match 'Backend:\s+http://localhost:18002') "The second copy's engine port should be kept on update."
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", "S6 Cut", "Process")
+    $BadName = Invoke-MockedInstall -Name "invalid project name" -Target $SecondPath
+    Assert-True ($BadName.Error -match "COMPOSE_PROJECT_NAME 'S6 Cut' is not valid") "Invalid project name must be rejected; got: $($BadName.Error)"
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", $null, "Process")
+
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", "s6-cut-3", "Process")
+    $script:MockOwners = @{ "s6-cut-2" = @($SecondPath) }
+    $TwoNames = Invoke-MockedInstall -Name "one folder, two names" -Target $SecondPath
+    Assert-True ($TwoNames.Error -match "already uses the Docker project name 's6-cut-2'") "One folder must not run under two names; got: $($TwoNames.Error)"
+    $script:MockOwners = @{ "s6-cut-2" = @($DefaultPath) }
+    $Copied = Invoke-MockedInstall -Name "copied folder, new name" -Target $SecondPath
+    Assert-Equal $null $Copied.Error "A copied folder should accept a new project name."
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", $null, "Process")
+    $Copied = Invoke-MockedInstall -Name "copied folder update" -Target $SecondPath
+    Assert-Equal $null $Copied.Error "The new project name should replace the copied one."
+    $script:MockOwners = @{}
+
     $NoDocker = Invoke-MockedInstall -Name "missing docker" -Target $DefaultPath -NoDocker $true
     Assert-True ($NoDocker.Error -match 'Docker is not installed') "Missing Docker diagnostic changed: $($NoDocker.Error)"
     $NoCompose = Invoke-MockedInstall -Name "missing Compose" -Target $DefaultPath -Scenario "ComposeMissing"
@@ -260,6 +316,7 @@ try {
 finally {
     [Environment]::SetEnvironmentVariable("S6_PORT", $OriginalPort, "Process")
     [Environment]::SetEnvironmentVariable("S6_ENGINE_PORT", $OriginalEnginePort, "Process")
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", $OriginalProject, "Process")
     Set-Location $OriginalLocation
     if (Test-Path -LiteralPath $TestRoot) { Remove-Item -LiteralPath $TestRoot -Recurse -Force }
 }
