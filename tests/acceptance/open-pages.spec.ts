@@ -342,9 +342,18 @@ test("a project that is still loading stands on the page, not on cards", async (
   expect(seen).toEqual(["rgba(0, 0, 0, 0)", "0"]);
 });
 
-test("opening a project moves nothing down once its details arrive", async ({ page }) => {
+for (const credit of [null, "@creator"]) test(`opening a project ${credit ? "with a creator credit " : ""}moves nothing down once its details arrive`, async ({ page }) => {
   // Answers slow enough that the page is always drawn before the project is here.
   await page.route(/\/api\/v1\/jobs\/[^/?]+(\/events)?$/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 700)); await route.continue(); });
+  // The credit has to be in every answer, or the page rightly changes when the two disagree.
+  if (credit) await page.route(/\/api\/v1\/jobs(\/[^/?]+(\/events)?)?$/, async (route) => {
+    const url = route.request().url();
+    if (url.endsWith("/events")) return; // Left unanswered: the details come from the job itself.
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/"creatorCredit":\s*null/g, `"creatorCredit":"${credit}"`);
+    if (!url.endsWith("/jobs")) await new Promise((resolve) => setTimeout(resolve, 700));
+    await route.fulfill({ response, body });
+  });
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -359,8 +368,10 @@ test("opening a project moves nothing down once its details arrive", async ({ pa
     const before = await top();
     await expect(page.locator(".clip-tile").first()).toBeVisible();
     await expect(loading).toHaveCount(0);
+    if (credit) await expect(page.locator(".viewer-credit")).toHaveText(credit);
     expect(await top(), `at ${width}px`).toEqual(before);
   }
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("the viewer's controls stay in their own column at every width", async ({ page }) => {

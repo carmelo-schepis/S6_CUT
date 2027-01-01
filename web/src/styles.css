@@ -3354,9 +3354,9 @@ input[type="checkbox"]:checked::before {
   .workspace-grid .viewer-toolbar > span { line-height: 32px; }
   .workspace-grid .viewer-credit { flex: 1 1 calc(100% - 120px); margin-right: 0; text-align: right; }
   .workspace-grid .viewer-toolbar > div { margin-left: auto; }
-  /* Its actions take a second row once the project is here; until then the row is kept. */
-  .workspace-grid[aria-busy] .viewer-toolbar { min-height: calc(64px + var(--space-1)); align-content: flex-start; }
 }
+/* Until the project is here its action only holds its place. */
+.viewer-action-pending { visibility: hidden; }
 
 
 /* Editing style library: regular subtitle cards, video filters, heading and emoji choices, Music highlight themes.

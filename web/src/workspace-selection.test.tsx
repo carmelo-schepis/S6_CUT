@@ -61,6 +61,22 @@ function job(id: string, projectId: string, state: "active" | "queued" | "comple
 }
 
 describe("Workspace project selection", () => {
+  it("shows a project's known processing notes and creator credit before its details arrive, so they never push the page down", async () => {
+    const noted = project("noted", "Project with a note", "2026-01-01");
+    mockListProjects.mockResolvedValue([noted]);
+    mockListJobs.mockResolvedValue([{ ...job("noted-job", noted.id, "complete", "2026-01-01"), warnings: ["Source is 640×360."], clips: [{ id: "cut-1", index: 1, state: "complete", creatorCredit: "@creator" }] }]);
+    mockGetJob.mockReturnValue(new Promise(() => undefined));
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Jobs" }));
+    await screen.findByRole("heading", { name: "Jobs & recovery" });
+    fireEvent.click(document.querySelector<HTMLButtonElement>(`.job-card[data-project-id="${noted.id}"] button`)!);
+
+    expect(await screen.findByText("Loading project…")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Processing notes" })).toHaveTextContent("Source is 640×360.");
+    expect(screen.getByText("@creator")).toBeInTheDocument();
+  });
+
   it("immediately follows the active job from the last snapshot when creating a queued project", async () => {
     const activeProject = project("active-project", "Currently processing", "2026-01-01", "active-job");
     const activeJob = job("active-job", activeProject.id, "active", "2026-01-01");
