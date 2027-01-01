@@ -65,7 +65,7 @@ The installer stops without changing anything if another folder's S6_cut already
 curl -fsSL https://raw.githubusercontent.com/carmelo-schepis/S6_CUT/main/install.sh | COMPOSE_PROJECT_NAME=s6-cut-2 S6_INSTALL_DIR=~/s6_cut_2 bash
 ```
 
-The name is saved in that copy's `.env`. On Windows, set `$env:COMPOSE_PROJECT_NAME`, and choose free ports for the second copy with `S6_PORT` and `S6_ENGINE_PORT` in its `.env`.
+The name is saved in that copy's `.env`. On Windows, set `$env:COMPOSE_PROJECT_NAME`, and also set `$env:S6_PORT` and `$env:S6_ENGINE_PORT` to free ports; all three are saved.
 
 Git is optional: the installer uses your existing Git installation when available, or runs Git inside Docker automatically. Node.js, Python, FFmpeg, and the other application dependencies are installed inside the application containers.
 

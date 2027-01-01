@@ -29,6 +29,7 @@ FORCE_RECREATE="${S6_FORCE_RECREATE:-false}"
 COMPOSE_FILE="compose.yaml"
 DEFAULT_WEB_BINDING="127.0.0.1:8080"
 DEFAULT_PROJECT="s6-cut" # the name in compose.yaml
+NEW_PROJECT=""
 INSTALL_COMMAND="curl -fsSL https://raw.githubusercontent.com/carmelo-schepis/S6_CUT/main/install.sh"
 CURRENT_STEP="starting"
 [[ "$INSTALL_DIR" == /* ]] || INSTALL_DIR="$PWD/$INSTALL_DIR"
@@ -141,32 +142,57 @@ check_prerequisites() {
   fi
 }
 
+# The project name Compose itself uses in the current folder.
+compose_project() {
+  local config line
+  config="$(docker compose config)" || return 1
+  while IFS= read -r line; do
+    if [[ "$line" == "name: "* ]]; then
+      line="${line#name: }"
+      printf '%s' "${line//\"/}"
+      return
+    fi
+  done <<< "$config"
+  # Early Compose 2.x releases do not print the name.
+  read_env COMPOSE_PROJECT_NAME "$DEFAULT_PROJECT"
+}
+
 # Compose finds containers by project name, not by folder. Starting a second
 # folder under the same name would replace the first installation's containers.
 check_other_installation() {
   CURRENT_STEP="checking for another S6_cut installation"
-  local project="${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}" owners owner target
-  if [[ -d "$INSTALL_DIR" ]]; then
-    project="$(cd "$INSTALL_DIR" && read_env COMPOSE_PROJECT_NAME "$DEFAULT_PROJECT")"
-  fi
+  local project="${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}" saved="$DEFAULT_PROJECT" owners owner folder target
   [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
     || die "COMPOSE_PROJECT_NAME '$project' is not valid. Use lowercase letters, digits, dashes, and underscores, starting with a letter or digit."
-  owners="$(docker ps -a --filter "label=com.docker.compose.project=$project" \
-    --format '{{.Label "com.docker.compose.project.working_dir"}}')"
-  while IFS= read -r owner; do
+  if [[ -f "$INSTALL_DIR/$COMPOSE_FILE" ]]; then
+    project="$(cd "$INSTALL_DIR" && compose_project)" && saved="$(cd "$INSTALL_DIR" && unset COMPOSE_PROJECT_NAME && compose_project)" \
+      || die "Could not read the Docker Compose configuration in $INSTALL_DIR. Fix the error above and re-run the install command."
+  fi
+  owners="$(docker ps -a --filter "label=com.docker.compose.service=engine" \
+    --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}')"
+  while IFS='|' read -r owner folder; do
+    [[ -n "$folder" ]] || continue
     # -ef also matches the same folder reached through a symlink.
-    [[ -z "$owner" || "$owner" == "$INSTALL_DIR" || "$owner" -ef "$INSTALL_DIR" ]] && continue
+    if [[ "$folder" == "$INSTALL_DIR" || "$folder" -ef "$INSTALL_DIR" ]]; then
+      [[ "$owner" == "$project" ]] && continue
+      # Two projects started from one folder would share its database.
+      die "The S6_cut in $INSTALL_DIR already uses the Docker project name '$owner', so nothing was changed. To install a second copy as '$project', also set S6_INSTALL_DIR to a new folder. To rename this copy, first run 'docker compose -p $owner down' (this keeps your data)."
+    fi
+    [[ "$owner" == "$project" ]] || continue
     printf -v target '%q' "$INSTALL_DIR"
-    die "Another S6_cut already uses the Docker project name '$project', from $owner.
+    die "Another S6_cut already uses the Docker project name '$project', from $folder.
   Installing into $INSTALL_DIR would replace its containers, so nothing was changed.
 
   To update that copy:
-    $INSTALL_COMMAND | S6_INSTALL_DIR=$(printf '%q' "$owner") bash
+    $INSTALL_COMMAND | S6_INSTALL_DIR=$(printf '%q' "$folder") bash
   To install a second copy beside it:
     $INSTALL_COMMAND | COMPOSE_PROJECT_NAME=$project-2 S6_INSTALL_DIR=$target bash
   If you moved or deleted that folder, remove its old containers (this keeps your data), then install again:
     docker compose -p $project down"
   done <<< "$owners"
+  if [[ "$project" != "$saved" ]]; then
+    NEW_PROJECT="$project"
+  fi
 }
 
 # --- repository ----------------------------------------------------------------
@@ -220,10 +246,11 @@ prepare_environment() {
     warn ".env.example is missing; using the built-in defaults."
     ok "Configuration ready (defaults)"
   fi
-  # Without this, a later 'docker compose' command here would act on the default project.
-  if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]] && ! grep -q '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null; then
-    printf '\n# Docker project name chosen at install; keeps this copy separate from others.\nCOMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME" >> .env
-    ok "Docker project name $COMPOSE_PROJECT_NAME saved in .env"
+  # Without this, a later 'docker compose' command here would act on another copy.
+  # Compose uses the last value, so this also replaces an earlier name.
+  if [[ -n "$NEW_PROJECT" ]]; then
+    printf '\n# Docker project name chosen at install; keeps this copy separate from others.\nCOMPOSE_PROJECT_NAME=%s\n' "$NEW_PROJECT" >> .env
+    ok "Docker project name $NEW_PROJECT saved in .env"
   fi
 }
 

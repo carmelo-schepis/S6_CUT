@@ -59,8 +59,11 @@ function docker {
         return
     }
 
-    if ($Call -match '^ps -a --filter label=com\.docker\.compose\.project=(\S+) ') {
-        return $script:MockOwners[$Matches[1]]
+    if ($Call.StartsWith("ps -a --filter label=com.docker.compose.service=engine ")) {
+        foreach ($Project in $script:MockOwners.Keys) {
+            foreach ($Folder in $script:MockOwners[$Project]) { "$Project|$Folder" }
+        }
+        return
     }
     if ($Call -eq "info" -and $script:MockScenario -eq "DockerUnavailable") {
         $global:LASTEXITCODE = 1
@@ -80,10 +83,12 @@ function docker {
         # Mocked Compose resolution for this harness; this is not live install evidence.
         $WebBinding = "127.0.0.1:8080"
         $EnginePort = "8001"
+        $Project = "s6-cut"
         if (Test-Path -LiteralPath ".env") {
             foreach ($Line in Get-Content -LiteralPath ".env") {
                 if ($Line -cmatch '^\s*S6_PORT\s*[:=]\s*(.*?)\s*$') { $WebBinding = $Matches[1].Trim('"').Trim("'") }
                 if ($Line -cmatch '^\s*S6_ENGINE_PORT\s*[:=]\s*(.*?)\s*$') { $EnginePort = $Matches[1].Trim('"').Trim("'") }
+                if ($Line -cmatch '^\s*COMPOSE_PROJECT_NAME\s*[:=]\s*(.*?)\s*$') { $Project = $Matches[1] }
             }
         }
         if ($WebBinding -match '^\$\{WEB_PORT:-(?<fallback>\d+)\}$') {
@@ -101,7 +106,9 @@ function docker {
             $WebHost = $Matches.host
             $WebPort = $Matches.port
         }
+        if ($env:COMPOSE_PROJECT_NAME) { $Project = $env:COMPOSE_PROJECT_NAME }
         $Resolved = [PSCustomObject]@{
+            name = $Project
             services = [PSCustomObject]@{
                 web = [PSCustomObject]@{ ports = @([PSCustomObject]@{ target = 8080; published = $WebPort; host_ip = $WebHost }) }
                 engine = [PSCustomObject]@{ ports = @([PSCustomObject]@{ target = 8001; published = $EnginePort; host_ip = "127.0.0.1" }) }
@@ -260,17 +267,36 @@ try {
     Assert-Equal $null $Same.Error "An installation must be able to update its own containers."
 
     [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", "s6-cut-2", "Process")
+    [Environment]::SetEnvironmentVariable("S6_PORT", "127.0.0.1:18081", "Process")
+    [Environment]::SetEnvironmentVariable("S6_ENGINE_PORT", "18002", "Process")
     $Second = Invoke-MockedInstall -Name "second copy" -Target $SecondPath
     Assert-Equal $null $Second.Error "A second copy with its own project name should install."
     $Second = Invoke-MockedInstall -Name "second copy again" -Target $SecondPath
     Assert-Equal 1 @(Select-String -LiteralPath (Join-Path $SecondPath ".env") -Pattern '^COMPOSE_PROJECT_NAME=s6-cut-2$').Count "The project name must be saved once."
-    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", $null, "Process")
+    # A retry on other ports, for example because the first ones were taken.
+    [Environment]::SetEnvironmentVariable("S6_PORT", "127.0.0.1:18083", "Process")
+    $Second = Invoke-MockedInstall -Name "second copy on another port" -Target $SecondPath
+    Assert-Equal $null $Second.Error "A second copy should accept another port."
+    foreach ($Name in "COMPOSE_PROJECT_NAME", "S6_PORT", "S6_ENGINE_PORT") { [Environment]::SetEnvironmentVariable($Name, $null, "Process") }
     $Second = Invoke-MockedInstall -Name "second copy update" -Target $SecondPath
     Assert-Equal $null $Second.Error "The saved project name should be used on update."
+    Assert-Equal "http://127.0.0.1:18083/api/health" $Second.HealthUrls[0] "The second copy's ports should be kept on update."
+    Assert-True ($Second.Output -match 'Backend:\s+http://localhost:18002') "The second copy's engine port should be kept on update."
     [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", "S6 Cut", "Process")
     $BadName = Invoke-MockedInstall -Name "invalid project name" -Target $SecondPath
     Assert-True ($BadName.Error -match "COMPOSE_PROJECT_NAME 'S6 Cut' is not valid") "Invalid project name must be rejected; got: $($BadName.Error)"
     [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", $null, "Process")
+
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", "s6-cut-3", "Process")
+    $script:MockOwners = @{ "s6-cut-2" = @($SecondPath) }
+    $TwoNames = Invoke-MockedInstall -Name "one folder, two names" -Target $SecondPath
+    Assert-True ($TwoNames.Error -match "already uses the Docker project name 's6-cut-2'") "One folder must not run under two names; got: $($TwoNames.Error)"
+    $script:MockOwners = @{ "s6-cut-2" = @($DefaultPath) }
+    $Copied = Invoke-MockedInstall -Name "copied folder, new name" -Target $SecondPath
+    Assert-Equal $null $Copied.Error "A copied folder should accept a new project name."
+    [Environment]::SetEnvironmentVariable("COMPOSE_PROJECT_NAME", $null, "Process")
+    $Copied = Invoke-MockedInstall -Name "copied folder update" -Target $SecondPath
+    Assert-Equal $null $Copied.Error "The new project name should replace the copied one."
     $script:MockOwners = @{}
 
     $NoDocker = Invoke-MockedInstall -Name "missing docker" -Target $DefaultPath -NoDocker $true

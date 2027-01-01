@@ -79,9 +79,17 @@ if sys.argv[1:3] == ['compose', 'up']:
         sys.exit(1)
 if sys.argv[1:] == ['compose', 'ps', '-q', '--status', 'running', 'engine']:
     print('engine-container')
+if sys.argv[1:] == ['compose', 'config']:
+    # Like Compose: an exported name wins, then the last one in .env, with spaces allowed.
+    name = 's6-cut'
+    for line in dotenv.read_text().splitlines() if dotenv.is_file() else []:
+        key, _, value = line.partition('=')
+        if key.strip() == 'COMPOSE_PROJECT_NAME':
+            name = value.strip()
+    print('name: ' + (os.environ.get('COMPOSE_PROJECT_NAME') or name))
 if sys.argv[1:3] == ['ps', '-a'] and os.environ.get('S6_TEST_OWNERS'):
     owners = json.loads(os.environ['S6_TEST_OWNERS'])
-    print('\\n'.join(owners.get(sys.argv[4].rpartition('=')[2], [])))
+    print('\\n'.join(name + '|' + folder for name in owners for folder in owners[name]))
 if sys.argv[1:4] == ['compose', 'port', 'engine']:
     print('127.0.0.1:' + os.environ.get('S6_ENGINE_PORT', '8001'))
 if sys.argv[1:4] == ['compose', 'port', 'web']:
@@ -287,6 +295,43 @@ if sys.argv[1:2] == ['run']:
         del self.env["COMPOSE_PROJECT_NAME"]
         self.install()
 
+    def assert_blocked(self, message):
+        before = len(self.calls())
+        config = (self.home / "s6_cut" / ".env").read_text()
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(message, result.stderr)
+        self.assertEqual((self.home / "s6_cut" / ".env").read_text(), config)
+        self.assertFalse([c for c in self.calls()[before:] if c["args"][:2] == ["compose", "up"]])
+
+    def test_saved_name_is_read_the_way_compose_reads_it(self):
+        self.install()
+        with (self.home / "s6_cut" / ".env").open("a") as config:
+            config.write("COMPOSE_PROJECT_NAME = s6-cut-2\n")
+        self.env["S6_TEST_OWNERS"] = json.dumps({"s6-cut-2": ["/srv/other"]})
+        self.assert_blocked("project name 's6-cut-2', from /srv/other")
+
+    def test_new_name_replaces_the_one_in_a_copied_folder(self):
+        self.install()
+        with (self.home / "s6_cut" / ".env").open("a") as config:
+            config.write("COMPOSE_PROJECT_NAME=original\n")
+        self.env["S6_TEST_OWNERS"] = json.dumps({"original": ["/srv/original"]})
+        self.env["COMPOSE_PROJECT_NAME"] = "copy"
+        self.install()
+        del self.env["COMPOSE_PROJECT_NAME"]
+        self.install()
+
+    def test_one_folder_cannot_run_under_two_names(self):
+        self.install()
+        self.env["S6_TEST_OWNERS"] = json.dumps({"s6-cut": [str(self.home / "s6_cut")]})
+        self.env["COMPOSE_PROJECT_NAME"] = "s6-cut-2"
+        self.assert_blocked("also set S6_INSTALL_DIR to a new folder")
+        # The same must hold when the name was edited in .env.
+        del self.env["COMPOSE_PROJECT_NAME"]
+        with (self.home / "s6_cut" / ".env").open("a") as config:
+            config.write("COMPOSE_PROJECT_NAME=renamed\n")
+        self.assert_blocked("already uses the Docker project name 's6-cut'")
+
     def test_update_accepts_its_own_containers_through_a_symlink(self):
         self.install()
         link = self.base / "link"
@@ -306,8 +351,6 @@ if sys.argv[1:2] == ['run']:
 
     def test_default_project_matches_compose_file(self):
         self.assertIn("\nname: s6-cut\n", (ROOT / "compose.yaml").read_text())
-        self.assertIn('\nDEFAULT_PROJECT="s6-cut"', (ROOT / "install.sh").read_text())
-        self.assertIn('{ $ProjectName = "s6-cut" }', (ROOT / "Install-S6_CUT.ps1").read_text())
 
     def test_missing_git_downloads_and_updates_using_docker(self):
         (self.bin / "git").unlink()

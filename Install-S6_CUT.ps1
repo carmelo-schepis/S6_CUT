@@ -101,23 +101,46 @@ else {
 # Compose finds containers by project name, not by folder. Starting a second
 # folder under the same name would replace the first installation's containers.
 $CurrentStep = "checking for another S6_cut installation"
-$ProjectName = $env:COMPOSE_PROJECT_NAME
-$EnvPath = Join-Path $InstallDir ".env"
-if (-not $ProjectName -and (Test-Path -LiteralPath $EnvPath)) {
-    foreach ($Line in Get-Content -LiteralPath $EnvPath) {
-        if ($Line -cmatch '^\s*COMPOSE_PROJECT_NAME\s*[:=]\s*["'']?([^"''\s#]+)') { $ProjectName = $Matches[1] }
+
+# The project name Compose itself uses in the installation folder.
+function Get-ComposeProject {
+    Push-Location -LiteralPath $InstallDir
+    try { $Output = @(docker compose config --format json) }
+    finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) {
+        Die "Could not read the Docker Compose configuration in $InstallDir. Fix the error above and re-run the install command."
     }
+    return (($Output -join [Environment]::NewLine) | ConvertFrom-Json).name
 }
-if (-not $ProjectName) { $ProjectName = "s6-cut" } # the name in compose.yaml
-if ($ProjectName -cnotmatch '^[a-z0-9][a-z0-9_-]*$') {
-    Die "COMPOSE_PROJECT_NAME '$ProjectName' is not valid. Use lowercase letters, digits, dashes, and underscores, starting with a letter or digit."
+
+$ChosenProject = $env:COMPOSE_PROJECT_NAME
+$SavedProject = "s6-cut" # the name in compose.yaml
+if ($ChosenProject -and $ChosenProject -cnotmatch '^[a-z0-9][a-z0-9_-]*$') {
+    Die "COMPOSE_PROJECT_NAME '$ChosenProject' is not valid. Use lowercase letters, digits, dashes, and underscores, starting with a letter or digit."
 }
+if (Test-Path -LiteralPath (Join-Path $InstallDir "compose.yaml")) {
+    $env:COMPOSE_PROJECT_NAME = $null
+    try { $SavedProject = Get-ComposeProject }
+    finally { $env:COMPOSE_PROJECT_NAME = $ChosenProject }
+}
+$ProjectName = if ($ChosenProject) { $ChosenProject } else { $SavedProject }
 # Go raw strings: Windows PowerShell 5.1 drops double quotes inside native arguments.
-$Owners = @(docker ps -a --filter "label=com.docker.compose.project=$ProjectName" --format '{{.Label `com.docker.compose.project.working_dir`}}')
+$Owners = @(docker ps -a --filter "label=com.docker.compose.service=engine" --format '{{.Label `com.docker.compose.project`}}|{{.Label `com.docker.compose.project.working_dir`}}')
 if ($LASTEXITCODE -ne 0) {
     Die "Could not list the existing Docker containers. Check 'docker ps -a' and re-run the install command."
 }
-$OtherInstall = $Owners | Where-Object { $_ -and $_.TrimEnd('\', '/') -ine $InstallDir.TrimEnd('\', '/') } | Select-Object -First 1
+$OtherInstall = $null
+foreach ($Line in $Owners) {
+    $Owner, $Folder = "$Line".Split('|', 2)
+    if (-not $Folder) { continue }
+    if ($Folder.TrimEnd('\', '/') -ine $InstallDir.TrimEnd('\', '/')) {
+        if ($Owner -ceq $ProjectName) { $OtherInstall = $Folder }
+    }
+    elseif ($Owner -cne $ProjectName) {
+        # Two projects started from one folder would share its database.
+        Die "The S6_cut in $InstallDir already uses the Docker project name '$Owner', so nothing was changed. To install a second copy as '$ProjectName', also choose a new folder with -InstallDir. To rename this copy, first run 'docker compose -p $Owner down' (this keeps your data)."
+    }
+}
 if ($OtherInstall) {
     $InstallCommand = "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/carmelo-schepis/S6_CUT/main/Install-S6_CUT.ps1))) -InstallDir"
     Die @"
@@ -198,10 +221,20 @@ else {
     Write-Warn ".env.example is missing; using the built-in defaults."
     Write-Ok "Configuration ready (defaults)"
 }
-# Without this, a later 'docker compose' command here would act on the default project.
-if ($env:COMPOSE_PROJECT_NAME -and -not ((Test-Path ".env") -and (Select-String -Path ".env" -Pattern '^\s*COMPOSE_PROJECT_NAME\s*[:=]' -CaseSensitive -Quiet))) {
-    Add-Content -Path ".env" -Encoding Ascii -Value "`r`n# Docker project name chosen at install; keeps this copy separate from others.`r`nCOMPOSE_PROJECT_NAME=$env:COMPOSE_PROJECT_NAME"
-    Write-Ok "Docker project name $env:COMPOSE_PROJECT_NAME saved in .env"
+# Without this, a later 'docker compose' command here would act on another copy.
+# Ports are saved with the name: this installer does not pick free ports by itself.
+# Compose uses the last value, so this also replaces earlier ones.
+if ($ChosenProject) {
+    $EnvLines = @(if (Test-Path ".env") { Get-Content ".env" })
+    $NewSettings = @(foreach ($Name in "COMPOSE_PROJECT_NAME", "S6_PORT", "S6_ENGINE_PORT") {
+        $Value = [Environment]::GetEnvironmentVariable($Name)
+        $Saved = $EnvLines | Where-Object { $_ -cmatch "^$Name=" } | Select-Object -Last 1
+        if ($Value -and "$Name=$Value" -cne $Saved) { "$Name=$Value" }
+    })
+    if ($NewSettings) {
+        Add-Content -Path ".env" -Encoding Ascii -Value (@("", "# Chosen at install; keeps this copy separate from others.") + $NewSettings)
+        Write-Ok "Saved in .env: $($NewSettings -join ', ')"
+    }
 }
 
 function Get-NumericPort {
