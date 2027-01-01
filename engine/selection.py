@@ -14,8 +14,14 @@ FILLER_WORDS = ("um", "uh", "like", "basically", "actually")
 HOOK_WORDS = {"why", "how", "secret", "never", "best", "worst", "truth", "imagine", "mistake", "here's", "what"}
 PRACTICAL_WORDS = {"step", "first", "second", "because", "means", "example", "learn", "use", "tip", "method"}
 ENERGY_WORDS = {"amazing", "incredible", "crazy", "shocking", "love", "hate", "wow", "huge", "always", "never"}
-CREDIT_WORDS = {"credits", "credit", "cast", "starring", "directed", "written", "copyright", "produced", "fin"}
-TITLE_CARD_PHRASES = ("previously on", "coming soon", "the end", "a film by", "presented by")
+# Matched against one whole sentence, never a word inside it: "The End." is a title
+# card, "by the end of the day" is speech.
+TITLE_CARD_SENTENCE = re.compile(
+    r"(?:(?:the )?end(?: of (?:part|chapter|episode|act|season|volume)(?: \w+)?)?"
+    r"|(?:(?:the|end|closing|opening) )*credits|(?:the )?cast(?: and crew)?|fin|coming soon|copyright)(?::.*)?"
+    r"|(?:(?:(?:written|directed|produced) (?:and )?)+by|starring|a film by|presented by|previously on"
+    r"|copyright (?:c )?(?:by|\d{4}))\b.*"
+)
 MUSIC_GAP_CREDIT_SECONDS = 0.85
 
 STYLE_WEIGHTS: dict[Style, dict[str, float]] = {
@@ -110,7 +116,10 @@ def candidate_quality(words: list[dict[str, Any]], minimum_speech_density: float
     density = len(tokens) / duration
     if density < minimum_speech_density:
         return False, "Extremely sparse speech", False
-    if set(tokens) & CREDIT_WORDS or any(phrase in text.casefold() for phrase in TITLE_CARD_PHRASES):
+    if any(
+        TITLE_CARD_SENTENCE.fullmatch(" ".join(re.findall(r"[\w'-]+:?", sentence)))
+        for sentence in re.split(r"[.!?][\"')\]]*\s", text.casefold())
+    ):
         return False, "Likely title card or credit roll", False
     confidence_values = []
     for word in words:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -86,13 +87,16 @@ def find_emoji_sequences(text: str) -> list[tuple[int, int, str, Path]]:
     if not isinstance(text, str) or not text:
         return []
     buckets = _emoji_sequence_buckets()
+    if not buckets:
+        return []
+    # Jump between possible first characters; plain text has none to inspect.
+    possible_start = re.compile("[" + re.escape("".join(buckets)) + "]")
     found: list[tuple[int, int, str, Path]] = []
     index = 0
     consumed_end = -1
-    while index < len(text):
-        first = text[index:index + 1]
-        candidates = buckets.get(first, ())
-        match = next((sequence for sequence in candidates if text.startswith(sequence, index)), None)
+    while start := possible_start.search(text, index):
+        index = start.start()
+        match = next((sequence for sequence in buckets[start.group()] if text.startswith(sequence, index)), None)
         # Never split an unlisted grapheme into a supported base component.
         # In particular, keep unsupported modifier/ZWJ/variation-selector
         # combinations intact rather than rasterizing only their first codepoint.
