@@ -161,7 +161,7 @@ $env:S6_PYTHON = ".venv\Scripts\python.exe"
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173>. Vite proxies same-origin `/api` requests to port 8001. On Windows, `START_S6_CUT.cmd` builds and starts the production Compose application.
+Open <http://localhost:5173>. Vite proxies same-origin `/api` requests to port 8001. On Windows, `START_S6_CUT.cmd` builds and starts the production Compose application.
 
 ### Installable PWA behavior
 
