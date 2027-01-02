@@ -40,6 +40,19 @@ def test_migration_is_restart_safe_and_assigns_existing_assets(tmp_path):
     assert not (tmp_path / "blobs").exists()
 
 
+def test_migration_skips_profile_payloads_that_are_not_objects(tmp_path):
+    path = tmp_path / "non-object-profile.sqlite3"
+    Database(path)
+    with sqlite3.connect(path) as db:
+        db.execute("DELETE FROM schema_migrations WHERE version=5")
+        db.execute("INSERT INTO profiles VALUES('legacy', 0, 'legacy', '[]', NULL)")
+
+    Database(path)
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT payload FROM profiles WHERE id='legacy'").fetchone()[0] == "[]"
+        assert db.execute("SELECT 1 FROM schema_migrations WHERE version=12").fetchone()
+
+
 def test_folder_constraints_move_and_safe_removal(tmp_path):
     db = Database(tmp_path / "db.sqlite3")
     root = db.save_folder(folder("Client"))

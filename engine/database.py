@@ -215,6 +215,8 @@ class Database:
                     old = json.loads(row["payload"])
                 except (TypeError, ValueError, json.JSONDecodeError):
                     continue
+                if not isinstance(old, dict):
+                    continue
                 if "textModelId" in old or "textStatus" in old:
                     continue
                 openrouter_configured = bool(old.get("openrouterConfigured"))
