@@ -207,14 +207,14 @@ describe("iPhone/iPad status view", () => {
     for (const label of [/pause/i, /resume/i, /retry import/i, /delete/i, /stop/i]) expect(screen.queryByRole("button", { name: label })).toBeNull();
   });
 
-  it("stops zoom-on-focus for this view only, and restores the viewport on exit", async () => {
+  it("leaves user zoom enabled while the mobile view is mounted", async () => {
     const meta = document.createElement("meta");
     meta.name = "viewport";
     meta.content = "width=device-width, initial-scale=1, viewport-fit=cover";
     document.head.appendChild(meta);
     const { unmount } = render(<MobileApp />);
     await screen.findByRole("heading", { level: 1, name: "2 jobs running" });
-    expect(meta.content).toContain("maximum-scale=1");
+    expect(meta.content).toBe("width=device-width, initial-scale=1, viewport-fit=cover");
     unmount();
     expect(meta.content).toBe("width=device-width, initial-scale=1, viewport-fit=cover");
     meta.remove();

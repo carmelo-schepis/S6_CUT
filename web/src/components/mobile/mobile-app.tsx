@@ -56,21 +56,6 @@ function usePageVisible(): boolean {
   return visible;
 }
 
-/**
- * iOS Safari zooms the whole page when a field smaller than 16px takes focus.
- * The shared type scale is 13px and must not grow a mobile-only size, so the
- * zoom is suppressed here instead, for this view only (pinching still works).
- */
-function useNoFocusZoom() {
-  useEffect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
-    if (!meta) return;
-    const original = meta.content;
-    if (!/maximum-scale/.test(original)) meta.content = `${original}, maximum-scale=1`;
-    return () => { meta.content = original; };
-  }, []);
-}
-
 export function MobileApp() {
   const [tab, openTab] = useTab();
   const visible = usePageVisible();
@@ -86,7 +71,6 @@ export function MobileApp() {
   const onHomeReady = useCallback(() => setHomeReady(true), []);
   const onLibraryReady = useCallback(() => setLibraryReady(true), []);
 
-  useNoFocusZoom();
   // Reveal the populated first screen after its images have settled, so mounting
   // the mobile chunk and decoding its wallpaper cannot consume the exit fade.
   const overviewReady = overview !== null || error !== null;
