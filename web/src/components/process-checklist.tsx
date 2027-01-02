@@ -130,7 +130,7 @@ export function ProcessChecklist({ steps, jobState, compact = false, label = "Sh
               } else if (step.status === "active") {
                 messages.push(progress ? `${step.label} ${progress}` : step.label);
               }
-            } else if (step.id === "render" && step.status === "active" && progress && before.currentItem !== step.currentItem) {
+            } else if (step.status === "active" && progress && before.currentItem !== step.currentItem) {
               messages.push(`${step.label} ${progress}`);
             }
           } else if (step.status === "complete") {
