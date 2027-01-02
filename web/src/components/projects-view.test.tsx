@@ -565,6 +565,16 @@ describe("Projects create flow", () => {
     expect(await screen.findByRole("option", { name: "Client" })).toBeInTheDocument();
   });
 
+  it("waits for the initial folder load before allowing folder creation", async () => {
+    let finishLoading!: (folders: []) => void;
+    vi.mocked(listFolders).mockReturnValueOnce(new Promise((resolve) => { finishLoading = resolve as (folders: []) => void; }));
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+    const newFolder = screen.getByRole("button", { name: /New folder/i });
+    expect(newFolder).toBeDisabled();
+    finishLoading([]);
+    await waitFor(() => expect(newFolder).toBeEnabled());
+  });
+
   it("reports a connected provider once /profiles confirms it", () => {
     render(<ProjectsView health={health} providersLoaded hasSelectedProvider onCreated={vi.fn()} />);
     openOptions();
