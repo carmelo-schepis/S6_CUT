@@ -475,7 +475,7 @@ function AssetContextMenu({ asset, x, y, pending, onStar, onDelete, onClose }: {
     const items = [...(menuRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not([aria-disabled=true]):not([disabled])") || [])];
     const index = items.indexOf(document.activeElement as HTMLElement);
     if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
-    if (event.key === "Tab") { onClose(false); return; }
+    if (event.key === "Tab") { onClose(); return; }
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) { event.preventDefault(); const target = event.key === "Home" ? items[0] : event.key === "End" ? items.at(-1) : items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]; target?.focus(); }
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (document.activeElement as HTMLElement)?.click(); }
   };

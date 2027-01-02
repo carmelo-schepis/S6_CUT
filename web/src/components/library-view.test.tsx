@@ -119,6 +119,18 @@ describe("LibraryView", () => {
     expect(screen.getAllByLabelText("Starred")).toHaveLength(1);
   });
 
+  it("returns keyboard focus to the asset action when Tab closes its menu", async () => {
+    render(<LibraryView />);
+    await screen.findByText("Acme launch");
+    const opener = screen.getByRole("button", { name: "Actions for Acme launch" });
+    fireEvent.click(opener);
+    const menuItem = await screen.findByRole("menuitem", { name: "Delete" });
+    menuItem.focus();
+    fireEvent.keyDown(menuItem, { key: "Tab" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
   it("refreshes clean inspector fields from the latest saved asset", async () => {
     const refreshed = [{ ...assets[0], title: "Fresh title", protected: true }, assets[1]];
     mockListAssets.mockResolvedValueOnce(assets).mockResolvedValue(refreshed);
