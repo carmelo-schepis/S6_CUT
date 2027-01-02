@@ -165,4 +165,23 @@ describe("video-only download action", () => {
       vi.useRealTimers();
     }
   });
+
+  it("clears a transient polling error after a later poll succeeds", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(createVideoOnlyDownload).mockResolvedValue(task());
+      vi.mocked(getVideoOnlyDownload)
+        .mockRejectedValueOnce(new Error("Temporary network failure"))
+        .mockResolvedValueOnce(task({ state: "active", phase: "preparing", message: "Preparing MP4" }));
+      render(<VideoOnlyDownload url={firstUrl} />);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Download video" })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Temporary network failure");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Preparing MP4");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

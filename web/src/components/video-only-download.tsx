@@ -103,6 +103,8 @@ export function VideoOnlyDownload({ url }: { url: string }) {
       void getVideoOnlyDownload(currentTask.id).then((fresh) => {
         if (!alive || latestVideoId.current !== currentVideoId || youtubeId(fresh.url) !== currentVideoId) return;
         setTask(fresh);
+        setError(null);
+        setErrorForVideo(null);
       }).catch((cause: unknown) => {
         if (alive && latestVideoId.current === currentVideoId) {
           setError(readableError(cause));
