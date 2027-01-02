@@ -2304,6 +2304,18 @@ class JobManager:
             job.warnings.append(warning)
         self._save(job, private)
 
+    @staticmethod
+    def _hook_transcript_excerpt(words: list[dict[str, Any]], start: float, end: float) -> str:
+        excerpt = []
+        for word in words:
+            try:
+                word_start = float(word.get("start", -1))
+            except (TypeError, ValueError):
+                continue
+            if start <= word_start < end:
+                excerpt.append(str(word.get("text", "")))
+        return " ".join(excerpt)
+
     def _generate_hook_text(self, job: Job, private: dict[str, Any], words: list[dict[str, Any]]) -> None:
         step = next((item for item in job.steps if item.id == "hook_text"), None)
         if not job.hook_text_enabled or not step:
@@ -2329,7 +2341,7 @@ class JobManager:
             return
         if not job_allows_provider(job, private) or not private.get("use_openrouter", True) or interrupted or (planning_step and planning_step.status == "failed"):
             for clip in job.clips:
-                excerpt = " ".join(str(word.get("text", "")) for word in words if clip.start <= float(word.get("start", -1)) < clip.end)
+                excerpt = self._hook_transcript_excerpt(words, clip.start, clip.end)
                 clip.hook_text = local_hook_text(excerpt)
             private["hook_text"] = {"enabled": True, "status": "complete" if any(clip.hook_text for clip in job.clips) else "failed", "provider": "local"}
             if not any(clip.hook_text for clip in job.clips):
@@ -2343,7 +2355,7 @@ class JobManager:
         title = (project.name if project else None) or str(private.get("source_name") or "")
         excerpts = []
         for clip in job.clips:
-            excerpt = " ".join(str(word.get("text", "")) for word in words if clip.start <= float(word.get("start", -1)) < clip.end)
+            excerpt = self._hook_transcript_excerpt(words, clip.start, clip.end)
             excerpts.append({
                 "index": clip.index,
                 "style": job.style.title(),
@@ -2392,7 +2404,7 @@ class JobManager:
         if reason:
             for clip in job.clips:
                 if not clip.hook_text:
-                    excerpt = " ".join(str(word.get("text", "")) for word in words if clip.start <= float(word.get("start", -1)) < clip.end)
+                    excerpt = self._hook_transcript_excerpt(words, clip.start, clip.end)
                     clip.hook_text = local_hook_text(excerpt)
                     local_count += int(bool(clip.hook_text))
         if reason:

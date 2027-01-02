@@ -34,6 +34,19 @@ def test_normalize_hook_nfc_whitespace_controls_and_ass_characters():
     assert normalize_hook_text("The truth\x00 changes what we thought.") == "The truth changes what we thought."
 
 
+def test_hook_excerpt_skips_malformed_word_timestamps():
+    from engine.jobs import JobManager
+
+    words = [
+        {"text": "This", "start": 1.0},
+        {"text": "broken", "start": None},
+        {"text": "timing", "start": "invalid"},
+        {"text": "still", "start": 2.0},
+        {"text": "works.", "start": 3.0},
+    ]
+    assert JobManager._hook_transcript_excerpt(words, 1.0, 3.0) == "This still"
+
+
 def test_normalize_hook_replaces_spaced_and_unspaced_em_dashes():
     for separator in ("—", " — ", "——"):
         assert normalize_hook_text(f"You can't beat all three bosses in 24 hours{separator}so which one will you even try to fight?") == "You can't beat all three bosses in 24 hours, so which one will you even try to fight?"
