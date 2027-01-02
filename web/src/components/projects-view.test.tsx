@@ -242,6 +242,14 @@ describe("Projects create flow", () => {
     expect(screen.getByRole("button", { name: /Create 500 landscape clips/i })).toBeEnabled();
   });
 
+  it("names the standard Long form count controls as scenes", () => {
+    render(<ProjectsView health={health} onCreated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Long form · 16:9/i }));
+    expect(screen.getByRole("button", { name: "Fewer scenes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More scenes" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More clips" })).not.toBeInTheDocument();
+  });
+
   it("rejects a long-form minimum duration above the engine boundary before submitting", async () => {
     render(<ProjectsView health={health} onCreated={vi.fn()} />);
     openOptions();
