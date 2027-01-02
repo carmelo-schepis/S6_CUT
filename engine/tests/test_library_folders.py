@@ -90,6 +90,18 @@ def test_project_folder_change_can_move_existing_or_future_only(tmp_path):
     assert db.get_asset(asset.id).folder_id == destination.id
 
 
+def test_deleted_folder_cannot_become_parent(tmp_path):
+    db = Database(tmp_path / "db.sqlite3")
+    removed = db.save_folder(folder("Removed"))
+    db.remove_folder(removed.id, UNSORTED_FOLDER_ID)
+
+    with pytest.raises(ValueError, match="Parent folder"):
+        db.save_folder(folder("Orphaned", removed.id))
+    child = db.save_folder(folder("Child"))
+    with pytest.raises(ValueError, match="Parent folder"):
+        db.move_folder(child.id, removed.id)
+
+
 def test_asset_combined_filters_and_bulk_move(tmp_path):
     db = Database(tmp_path / "db.sqlite3")
     target = db.save_folder(folder("Acme"))
