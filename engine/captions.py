@@ -148,7 +148,7 @@ def qa_cues(cues: list[dict[str, Any]], duration: float, *, aspect: str = "9:16"
         confidence = cue.get("confidence")
         if confidence is None:
             add("missing_confidence", "warning", "Caption confidence is unavailable.")
-        elif not isinstance(confidence, (int, float)) or not math.isfinite(confidence) or confidence < .65:
+        elif not _is_number(confidence) or not math.isfinite(confidence) or confidence < .65:
             add("low_confidence", "warning", "Caption confidence is low.")
         lines = text.split("\n")
         if any(len(line) > _MAX_LINE for line in lines): add("line_too_long", "warning", "Caption line is too long.")
