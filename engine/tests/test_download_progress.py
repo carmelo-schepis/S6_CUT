@@ -657,3 +657,111 @@ def test_trailing_error_line_written_right_before_exit_is_drained(tmp_path: Path
     """)
     with pytest.raises(media.MediaError, match="HTTP Error 403"):
         _run_ytdlp_download([str(executable)], tmp_path, replace(settings, ytdlp_setup_timeout=5.0))
+
+
+BOT_CHECK = "ERROR: [youtube] fTVN19h4nMg: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication."
+
+
+def youtube_that_blocks(tmp_path: Path, settings: Settings, monkeypatch, times: int) -> tuple[Settings, Path]:
+    """A yt-dlp that answers with the bot check `times` times, then downloads. Every start adds a line to the returned file."""
+    starts = tmp_path / "starts.txt"
+    executable = fake_downloader(tmp_path, f"""
+        starts = Path({str(starts)!r})
+        with starts.open("a") as log:
+            log.write("start\\n")
+        if len(starts.read_text().splitlines()) <= {times}:
+            print({BOT_CHECK!r})
+            raise SystemExit(1)
+        Path("source-video.mp4").write_bytes(b"video")
+        Path("song.mp3").write_bytes(b"song")
+    """)
+    monkeypatch.setattr("engine.media.validate_youtube_url", lambda value: value)
+    monkeypatch.setattr("engine.media.probe", lambda *args, **kwargs: {"duration": 1})
+    monkeypatch.setattr("engine.media.validate_audio_track", lambda *args, **kwargs: None)
+    monkeypatch.setattr("engine.media.YOUTUBE_BOT_CHECK_WAITS", (0.01, 0.01, 0.01))
+    return replace(settings, ytdlp=str(executable)), starts
+
+
+@pytest.mark.parametrize("blocks", [1, 3])
+def test_video_download_tries_again_when_youtube_asks_for_its_bot_check(tmp_path: Path, settings, monkeypatch, blocks) -> None:
+    settings, starts = youtube_that_blocks(tmp_path, settings, monkeypatch, blocks)
+    updates: list[dict] = []
+    source = download_youtube("https://www.youtube.com/watch?v=fixture", tmp_path / "job", settings, progress_callback=updates.append)
+    assert source.read_bytes() == b"video"
+    assert len(starts.read_text().splitlines()) == blocks + 1
+    waits = [update["message"] for update in updates if update["phase"] == "retrying"]
+    assert len(waits) == blocks
+    assert all(f"(try {number} of 4)" in message for number, message in enumerate(waits, start=2))
+
+
+@pytest.mark.parametrize("kind", ["video", "song"])
+def test_lasting_bot_check_stops_after_the_last_try_with_a_short_reason(tmp_path: Path, settings, monkeypatch, kind) -> None:
+    settings, starts = youtube_that_blocks(tmp_path, settings, monkeypatch, 99)
+    with pytest.raises(media.YouTubeBotCheck) as failure:
+        if kind == "video":
+            download_youtube("https://www.youtube.com/watch?v=fixture", tmp_path / "job", settings)
+        else:
+            media.download_youtube_audio("https://www.youtube.com/watch?v=fixture", tmp_path / "music" / "song.mp3", settings)
+    assert len(starts.read_text().splitlines()) == 4
+    message = str(failure.value)
+    assert "try again" in message and "cookies" not in message and "http" not in message
+    assert len(message) <= 120, "the Downloader cuts an error at 120 characters"
+
+
+def test_song_download_tries_again_when_youtube_asks_for_its_bot_check(tmp_path: Path, settings, monkeypatch) -> None:
+    settings, starts = youtube_that_blocks(tmp_path, settings, monkeypatch, 1)
+    target = tmp_path / "music" / "song.mp3"
+    assert media.download_youtube_audio("https://www.youtube.com/watch?v=fixture", target, settings) == target
+    assert len(starts.read_text().splitlines()) == 2
+
+
+def test_stop_during_the_bot_check_wait_ends_the_import(tmp_path: Path, settings, monkeypatch) -> None:
+    settings, starts = youtube_that_blocks(tmp_path, settings, monkeypatch, 99)
+    monkeypatch.setattr("engine.media.YOUTUBE_BOT_CHECK_WAITS", (60,))
+    updates: list[dict] = []
+    began = time.monotonic()
+    with pytest.raises(TranscriptionCancelled):
+        download_youtube("https://www.youtube.com/watch?v=fixture", tmp_path / "job", settings,
+                         progress_callback=updates.append, cancellation_callback=lambda: any(update["phase"] == "retrying" for update in updates))
+    assert time.monotonic() - began < 10
+    assert len(starts.read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("asked_first", [True, False])
+def test_unavailable_answer_counts_as_a_block_only_after_a_bot_check(tmp_path: Path, settings, monkeypatch, asked_first) -> None:
+    # YouTube answers this for videos that do exist while it is refusing an address.
+    settings, starts = youtube_that_blocks(tmp_path, settings, monkeypatch, 2)
+    executable = Path(settings.ytdlp)
+    unavailable = repr("ERROR: [youtube] fTVN19h4nMg: Video unavailable. This video is not available")
+    condition = "len(starts.read_text().splitlines()) == 2" if asked_first else "True"
+    script = executable.read_text(encoding="utf-8")
+    executable.write_text(script.replace(f"print({BOT_CHECK!r})", f"print({unavailable} if {condition} else {BOT_CHECK!r})"), encoding="utf-8")
+    if asked_first:
+        assert download_youtube("https://www.youtube.com/watch?v=fixture", tmp_path / "job", settings).is_file()
+        assert len(starts.read_text().splitlines()) == 3
+    else:
+        with pytest.raises(media.MediaError, match="not available"):
+            download_youtube("https://www.youtube.com/watch?v=fixture", tmp_path / "job", settings)
+        assert len(starts.read_text().splitlines()) == 1
+
+
+def test_other_youtube_sign_in_errors_are_not_retried(tmp_path: Path, settings, monkeypatch) -> None:
+    settings, starts = youtube_that_blocks(tmp_path, settings, monkeypatch, 99)
+    executable = Path(settings.ytdlp)
+    executable.write_text(executable.read_text(encoding="utf-8").replace("confirm you’re not a bot", "confirm your age"), encoding="utf-8")
+    with pytest.raises(media.MediaError, match="confirm your age"):
+        download_youtube("https://www.youtube.com/watch?v=fixture", tmp_path / "job", settings)
+    assert len(starts.read_text().splitlines()) == 1
+
+
+def test_blocked_import_saves_the_short_reason_on_the_job(tmp_path: Path, settings, monkeypatch) -> None:
+    settings, _starts = youtube_that_blocks(tmp_path, settings, monkeypatch, 99)
+    database, manager = _job_manager(tmp_path, settings)
+    database.save_project(Project(id="p", name="p", mode="clip", style="funny", state="queued", source_name="YouTube import", source_kind="youtube", requested_count=1))
+    database.save_job(Job(id="j", project_id="p", mode="clip", state="queued", stage="queued", stage_label="Queued", progress=0, style="funny"), {"url": "https://www.youtube.com/watch?v=fixture"})
+    manager._process("j")
+    job = database.get_job("j")
+    assert job.state == "failed"
+    assert job.error == media.YOUTUBE_BOT_CHECK_MESSAGE
+    assert job.download_progress.message == media.YOUTUBE_BOT_CHECK_MESSAGE
+    assert [project.id for project in database.list_projects()] == ["p"]

@@ -111,6 +111,12 @@ describe("downloadFacts", () => {
 });
 
 describe("jobFacts", () => {
+  it("says why a download is waiting to try again instead of showing bytes that do not move", () => {
+    const message = "YouTube blocked the download. Trying again in 15 seconds (try 4 of 7).";
+    expect(jobFacts({ ...job, downloadProgress: { ...download, phase: "retrying", message } })).toMatchObject({ stage: "Retrying", detail: message });
+    expect(jobFacts({ ...job, downloadProgress: { ...download, phase: "downloading", message } }).detail).not.toBe(message);
+  });
+
   it("uses the job stage and item count when no download is live", () => {
     expect(jobFacts(job)).toEqual({ stage: "Transcribing audio", detail: "2 of 5", percent: 37, indeterminate: false });
   });

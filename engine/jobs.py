@@ -24,7 +24,7 @@ from .database import Database
 from .library import LibraryRules, ResolvedVisual, visual_concept
 from .media import (
     ALLOWED_VIDEO_SUFFIXES, IMAGE_SUFFIXES,
-    DownloadStalled, MediaError, available, download_youtube, probe, render_clip,
+    DownloadStalled, MediaError, YouTubeBotCheck, available, download_youtube, probe, render_clip,
     _metadata_text, sha256_file, transcribe, transcription_cache_key, youtube_import_metadata, youtube_import_title,
 )
 from .models import (
@@ -1780,8 +1780,9 @@ class JobManager:
                 # download never got past setup.
                 self._download_progress(job, private, {"phase": "stalled", "message": redact(str(stalled)) or "The download stopped before it finished"})
                 raise
-            except MediaError:
-                self._download_progress(job, private, {"phase": "failed", "message": "YouTube import failed; retry the import or check the source URL"})
+            except MediaError as failure:
+                message = str(failure) if isinstance(failure, YouTubeBotCheck) else "YouTube import failed; retry the import or check the source URL"
+                self._download_progress(job, private, {"phase": "failed", "message": message})
                 raise
             private["source_path"] = str(source)
             imported = youtube_import_metadata(source, consume=False)

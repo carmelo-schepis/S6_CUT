@@ -128,6 +128,20 @@ class DownloadStalled(MediaError):
     """Raised after a YouTube download has made no measurable progress."""
 
 
+class YouTubeBotCheck(MediaError):
+    """Raised while YouTube answers with its "confirm you're not a bot" page."""
+
+
+# YouTube refuses single requests, not videos: while it suspects an address some
+# tries still get through, whichever client asks. Several spaced tries therefore
+# help more than one long wait, though a strict block can outlast them all.
+YOUTUBE_BOT_CHECK_WAITS = (5, 10, 15, 20, 30, 30)
+# The Downloader shows at most 120 characters of an error.
+YOUTUBE_BOT_CHECK_MESSAGE = "YouTube is blocking downloads right now with its “not a bot” check. Wait a few minutes, then try again."
+_YOUTUBE_BOT_CHECK = re.compile(r"confirm you\W{0,3}re not a bot", re.IGNORECASE)
+# Between bot checks YouTube also answers this way for videos that do exist.
+_YOUTUBE_UNAVAILABLE = re.compile(r"\bvideo is not available\b", re.IGNORECASE)
+
 DownloadCallback = Callable[[dict[str, Any]], None]
 
 
@@ -840,6 +854,9 @@ def _run_ytdlp_download(
         output = process.returncode or 0
         if output:
             detail = "\n".join(lines[-8:])
+            if blocked_line := next((line for line in lines if _YOUTUBE_BOT_CHECK.search(line)), None):
+                logger.warning("YouTube refused a download: %s", redact(blocked_line))
+                raise YouTubeBotCheck(YOUTUBE_BOT_CHECK_MESSAGE)
             # The 403 line can scroll out of the last eight lines when yt-dlp
             # prints retry output after it; keep the marker so the fallback fires.
             if any("HTTP Error 403" in line for line in lines) and "HTTP Error 403" not in detail:
@@ -858,6 +875,34 @@ def _run_ytdlp_download(
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
     return [item for item in target_dir.glob("source-*") if item.suffix.casefold() in ALLOWED_VIDEO_SUFFIXES and item.is_file()]
+
+
+def _run_ytdlp_past_bot_check(
+    command: list[str], target_dir: Path, settings: Settings, *,
+    progress_callback: DownloadCallback | None = None,
+    cancellation_callback: Callable[[], bool] | None = None,
+) -> list[Path]:
+    """Run yt-dlp, trying again after a wait while YouTube asks for its bot check."""
+    tries = len(YOUTUBE_BOT_CHECK_WAITS) + 1
+    blocked: YouTubeBotCheck | None = None
+    for number, wait in enumerate((*YOUTUBE_BOT_CHECK_WAITS, None), start=2):
+        try:
+            return _run_ytdlp_download(command, target_dir, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
+        except YouTubeBotCheck as exc:
+            blocked = exc
+        except MediaError as exc:
+            if blocked is None or not _YOUTUBE_UNAVAILABLE.search(str(exc)):
+                raise
+        if wait is None:
+            break
+        _download_update(progress_callback, phase="retrying", message=f"YouTube blocked the download. Trying again in {wait} seconds (try {number} of {tries}).")
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            if cancellation_callback and cancellation_callback():
+                raise TranscriptionCancelled("YouTube import cancelled")
+            time.sleep(0.25)
+    assert blocked is not None
+    raise blocked
 
 
 def download_youtube(
@@ -892,7 +937,7 @@ def download_youtube(
         common.append("--write-thumbnail")
     common.append(url)
     try:
-        candidates = _run_ytdlp_download(common, target_dir, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
+        candidates = _run_ytdlp_past_bot_check(common, target_dir, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
     except (TranscriptionCancelled, DownloadStalled):
         raise
     except MediaError as exc:
@@ -905,7 +950,7 @@ def download_youtube(
         _cleanup_partials(target_dir)
         retry = common.copy()
         retry[-1:-1] = ["--extractor-args", "youtube:player_client=android,web,web_music"]
-        candidates = _run_ytdlp_download(retry, target_dir, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
+        candidates = _run_ytdlp_past_bot_check(retry, target_dir, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
     if not candidates:
         raise MediaError("YouTube import completed without a usable video file")
     source = candidates[-1].resolve()
@@ -934,7 +979,7 @@ def download_youtube_audio(
                "--progress-template", YTDLP_PROGRESS_TEMPLATE, "--progress-template", YTDLP_POSTPROCESS_TEMPLATE, url]
     command[-1:-1] = ["--extractor-args", YOUTUBE_EXTRACTOR_ARGS[0], "--extractor-args", YOUTUBE_EXTRACTOR_ARGS[1]]
     try:
-        _run_ytdlp_download(command, target.parent, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
+        _run_ytdlp_past_bot_check(command, target.parent, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
     except (TranscriptionCancelled, DownloadStalled):
         raise
     except MediaError as exc:
@@ -950,10 +995,10 @@ def download_youtube_audio(
             retry = command.copy()
             retry[-1:-1] = ["--extractor-args", f"youtube:player_client={clients}"]
             try:
-                _run_ytdlp_download(retry, target.parent, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
+                _run_ytdlp_past_bot_check(retry, target.parent, settings, progress_callback=progress_callback, cancellation_callback=cancellation_callback)
                 last_error = None
                 break
-            except (TranscriptionCancelled, DownloadStalled):
+            except (TranscriptionCancelled, DownloadStalled, YouTubeBotCheck):
                 raise
             except MediaError as retry_exc:
                 last_error = retry_exc
