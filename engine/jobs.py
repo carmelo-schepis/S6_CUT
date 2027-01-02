@@ -1563,26 +1563,30 @@ class JobManager:
             "embedded": bool(private.get("embed_subtitles", job.embed_subtitles)),
             "updated_at": now_iso(),
         }
-        # A stop-keep that lands while this clip was rendering exists only in the
-        # database row: the in-memory job still says "active", and publication
-        # commits the job checkpoint directly (database.py step 6), so it never
-        # passes through _save()'s cancellation precedence and silently
-        # resurrects the job. The render loop's next _cooperate() then reads
-        # "active" and keeps going, so Stop & keep rendered every remaining clip
-        # and held the only worker for the whole job.
+        # A Pause or stop-keep that lands while this clip was rendering exists
+        # only in the database row: the in-memory job still says "active", and
+        # publication commits the job checkpoint directly (database.py step 6),
+        # so it never passes through _save()'s precedence and would silently
+        # restart the job. The render loop's next _cooperate() would then read
+        # "active" and render every remaining clip.
         #
-        # The output still publishes — keeping finished outputs is exactly what
-        # stop-keep promises, and the clip/asset transaction is untouched — but
-        # the checkpoint defers to the cancellation exactly as _save() does, so
-        # the next cooperation point stops the job and frees the worker.
-        current = self.db.get_job(job.id)
-        if current and current.state == "cancelled_kept" and job.state != "cancelled_kept" and not private.get("retry_import"):
-            job.state = current.state
-            job.stage = current.stage
-            job.stage_label = current.stage_label
-            job.error = current.error
-            job.steps = current.steps
-        return self.db.publish_clip_output(job, clip, asset, relative, output.stat().st_size, private=private)
+        # The output still publishes and the clip/asset transaction is untouched,
+        # but the checkpoint defers to the control exactly as _save() does. The
+        # state lock keeps a control from landing between this read and the commit.
+        with self._state_lock:
+            current = self.db.get_job(job.id)
+            checkpoint = job
+            if current and current.state == "cancelled_kept" and job.state != "cancelled_kept" and not private.get("retry_import"):
+                job.state = current.state
+                job.stage = current.stage
+                job.stage_label = current.stage_label
+                job.error = current.error
+                job.steps = current.steps
+            elif current and current.state == "paused" and job.state == "active":
+                # Only the saved row says paused; see _save() for why the worker stays active.
+                checkpoint = job.model_copy(update={"state": "paused", "stage_label": current.stage_label})
+            published_job, clip, asset = self.db.publish_clip_output(checkpoint, clip, asset, relative, output.stat().st_size, private=private)
+        return published_job.model_copy(update={"state": job.state, "stage_label": job.stage_label}), clip, asset
 
     def _download_progress(self, job: Job, private: dict[str, Any], update: dict[str, Any]) -> None:
         if self._project_is_deleting(job.project_id):

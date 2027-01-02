@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -826,3 +827,91 @@ def test_repair_publications_is_idempotent_on_startup(monkeypatch: pytest.Monkey
     repaired2 = test_manager.repair_publications()
     assert repaired2 == 0, f"Expected 0 on second repair, got {repaired2}"
     assert len(_generated_assets(test_db)) == 1
+
+# -------------------------------------------------------------------
+#  Pause and Stop & keep hold while an output is being published
+# -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["fast", "smart"])
+def test_pause_during_render_holds_until_resume(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str) -> None:
+    """The clip in flight still publishes, but nothing else renders until Resume."""
+    test_db, test_manager = _cluster(tmp_path)
+    rendered: list[float] = []
+
+    def render_then_pause(source: Path, output: Path, *, end: float, **_: Any) -> None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(f"rendered-{end}".encode())
+        rendered.append(end)
+        if len(rendered) == 1:
+            asyncio.run(test_manager.control("pause-hold", "pause"))
+
+    monkeypatch.setattr("engine.jobs.probe", _fake_probe)
+    monkeypatch.setattr(media_module, "plan_fast_windows", _fake_plan)
+    monkeypatch.setattr(media_module, "render_fast_clip", render_then_pause)
+    monkeypatch.setattr(media_module, "transcribe", _fake_transcribe)
+    monkeypatch.setattr(media_module, "extract_audio_16k", _fake_extract)
+    monkeypatch.setattr("engine.jobs.select_candidates", _fake_select)
+    monkeypatch.setattr("engine.jobs.render_clip", render_then_pause)
+    monkeypatch.setattr(media_module, "is_whisper_model_cached", lambda _: False)
+
+    held: list[tuple[Job, int]] = []
+
+    def resume_after_second_wait(_: float) -> None:
+        # The worker only sleeps here while it finds the job paused.
+        held.append((test_db.get_job("pause-hold"), len(rendered)))
+        if len(held) == 2:
+            asyncio.run(test_manager.control("pause-hold", "resume"))
+
+    monkeypatch.setattr("engine.jobs.time.sleep", resume_after_second_wait)
+    _clip_job(test_db, "pause-hold", "pause-hold-proj", tmp_path=tmp_path, mode=mode, count=3)
+    test_manager._process("pause-hold")
+
+    assert len(held) == 2, "rendering went on without waiting for Resume"
+    for paused, rendered_so_far in held:
+        assert paused.state == "paused"
+        assert paused.stage_label == "Paused after current safe checkpoint"
+        assert rendered_so_far == 1
+        complete = [clip for clip in paused.clips if clip.state == "complete"]
+        assert len(complete) == 1 and complete[0].library_asset_id, "the clip in flight is still published"
+
+    job = test_db.get_job("pause-hold")
+    assert job.state == "complete"
+    assert len(rendered) == 3
+    assert len(_generated_assets(test_db)) == 3
+
+
+@pytest.mark.parametrize(("action", "expected"), [("pause", "paused"), ("stop-keep", "cancelled_kept")])
+def test_control_landing_during_publication_is_not_overwritten(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str, expected: str) -> None:
+    """A control sent while the publication transaction commits must not be lost."""
+    test_db, test_manager = _cluster(tmp_path)
+    monkeypatch.setattr("engine.jobs.probe", _fake_probe)
+    _clip_job(test_db, "control-race", "control-race-proj", tmp_path=tmp_path, count=2)
+    private = test_db.get_job_private("control-race")
+    job = test_db.get_job("control-race")
+    job.state, job.stage, job.stage_label = "active", "render", "Rendering fast cut 1 of 2"
+    job.steps = test_manager._fast_steps()
+    job.clips = [
+        Clip(id=f"race-{index}", index=index, state="queued", start=0, end=10, duration=10, opening_line=f"Cut {index:02d}")
+        for index in (1, 2)
+    ]
+    test_db.save_job(job, private)
+    output = tmp_path / "jobs" / job.id / "clips" / "01-cut.mp4"
+    output.parent.mkdir(parents=True)
+    output.write_bytes(b"rendered")
+
+    user = threading.Thread(target=lambda: asyncio.run(test_manager.control(job.id, action)))
+    commit = test_db.publish_clip_output
+
+    def commit_while_user_acts(*args: Any, **kwargs: Any) -> Any:
+        user.start()
+        user.join(timeout=.5)
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(test_db, "publish_clip_output", commit_while_user_acts)
+    test_manager._publish_output(job, job.clips[0], output, private)
+    user.join(timeout=10)
+
+    saved = test_db.get_job(job.id)
+    assert saved.state == expected
+    assert [clip.state for clip in saved.clips] == ["complete", "queued"]
