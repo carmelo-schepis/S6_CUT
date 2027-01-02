@@ -123,7 +123,8 @@ export function jobFacts(job: Pick<Job, "downloadProgress" | "stageLabel" | "cur
   const items = job.currentItem > 0 && job.totalItems > 0 && job.currentItem <= job.totalItems ? `${job.currentItem} of ${job.totalItems}` : null;
   return {
     stage: facts ? facts.phase : job.stageLabel,
-    detail: facts ? facts.transferred : items,
+    // While it waits to try again no bytes move, so say why instead.
+    detail: facts ? (download?.phase === "retrying" && facts.message) || facts.transferred : items,
     percent: Math.max(0, Math.min(100, facts?.percent ?? job.progress)),
     indeterminate: Boolean(facts && facts.percent == null),
   };

@@ -397,12 +397,16 @@ class Database:
         # stopped import from its own retry control and, because the shell then
         # fell back to the newest project, silently moved the customer into an
         # unrelated project's Workspace.
+        # A `failed` clip project belongs there too: one that failed before it
+        # published anything has its error and retry button only in the Workspace.
+        # Legacy script projects cannot be retried, so theirs stay unlisted.
         with self._connect() as db:
             rows = db.execute("""
                 SELECT payload,library_folder_id FROM projects
                 WHERE library_deleted=0
                   AND (
                     json_extract(payload, '$.state') IN ('queued','active','paused','recovered','stalled','cancelled_kept')
+                    OR (json_extract(payload, '$.state')='failed' AND json_extract(payload, '$.mode')='clip')
                     OR EXISTS (SELECT 1 FROM assets WHERE assets.source_project_id=projects.id)
                   )
                 ORDER BY updated_at DESC

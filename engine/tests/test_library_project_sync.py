@@ -111,6 +111,18 @@ def test_stopped_but_kept_project_stays_visible_before_it_publishes_output(tmp_p
     assert [value.id for value in database.list_projects()] == [stopped.id]
 
 
+def test_failed_clip_project_stays_visible_before_it_publishes_output(tmp_path: Path) -> None:
+    # The Workspace holds a failed project's error and its retry button, and can
+    # only show a project this listing returns. Legacy script projects have no retry.
+    database = Database(tmp_path / "s6-cut.sqlite3")
+    failed = project("project-failed", "Blocked import").model_copy(update={"state": "failed"})
+    script = project("project-script", "Legacy narration").model_copy(update={"state": "failed", "mode": "script", "source_kind": "script"})
+    database.save_project(failed)
+    database.save_project(script)
+
+    assert [value.id for value in database.list_projects()] == [failed.id]
+
+
 def test_library_asset_deletion_is_idempotent_and_protected_failures_preserve_project(tmp_path: Path) -> None:
     database = Database(tmp_path / "s6-cut.sqlite3")
     item = project("project-a")
