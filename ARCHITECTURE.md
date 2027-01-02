@@ -47,7 +47,7 @@ The browser owns interaction state. The engine is authoritative for projects, jo
 
 Fast cut switch: `switch-fast` reuses the saved source (no duplicate upload), cooperatively cancels the Smart job at its next checkpoint, and queues a new fast job against the same project.
 
-Startup changes interrupted queued/active work to `recovered` and requeues it. Pausing is cooperative at safe checkpoints. “Stop and keep” is distinct from retry and preserves completed outputs.
+Startup changes interrupted queued/active jobs to `recovered` and requeues them, except retired Script jobs, which are terminalized and cannot be resumed. Pausing is cooperative at safe checkpoints. “Stop and keep” is distinct from retry and preserves completed outputs.
 
 ## Composition model
 
