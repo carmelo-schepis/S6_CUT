@@ -64,6 +64,22 @@ def test_legacy_orphan_projects_are_reconciled_on_database_startup(tmp_path: Pat
         assert connection.execute("SELECT library_deleted FROM projects WHERE id=?", (item.id,)).fetchone()[0] == 1
 
 
+def test_migration_keeps_active_project_without_published_assets_visible(tmp_path: Path) -> None:
+    database = Database(tmp_path / "s6-cut.sqlite3")
+    item = project("active-project").model_copy(update={"state": "active"})
+    database.save_project(item)
+    with database._connect() as connection:
+        connection.execute("DELETE FROM schema_migrations WHERE version=7")
+
+    restarted = Database(database.path)
+    assert [value.id for value in restarted.list_projects()] == [item.id]
+
+    # A later publication must remain visible too; save_project doesn't reset
+    # the migration's library_deleted marker.
+    restarted.save_asset(asset("active-output", item.id))
+    assert [value.id for value in restarted.list_projects()] == [item.id]
+
+
 def test_last_library_asset_hides_project_from_persisted_recent_listing(tmp_path: Path) -> None:
     database = Database(tmp_path / "s6-cut.sqlite3")
     item = project("project-a", "Project A")
