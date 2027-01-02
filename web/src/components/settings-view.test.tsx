@@ -174,6 +174,21 @@ describe("SettingsView", () => {
     await waitFor(() => expect(mockSaveProfile).toHaveBeenCalledWith({ name: "Work profile", textModelId: "openai/gpt-4.1-mini", persistence: "encrypted", selected: true }, "p1"));
   });
 
+  it("loads the correct values when switching directly between profile edit forms", async () => {
+    const otherProfile: ProviderProfile = { ...baseProfile, id: "p3", name: "Personal", persistence: "session" };
+    mockListProfiles.mockResolvedValue([connectedProfile, otherProfile]);
+    mockSaveProfile.mockResolvedValue(otherProfile);
+    renderView();
+    await screen.findByText("Work profile");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Work profile" }));
+    expect(screen.getByDisplayValue("Work profile")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Personal" }));
+    expect(screen.getByDisplayValue("Personal")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Secret storage/ })).toHaveValue("session");
+    fireEvent.click(screen.getByRole("button", { name: /Save and test connection/i }));
+    await waitFor(() => expect(mockSaveProfile).toHaveBeenCalledWith({ name: "Personal", textModelId: otherProfile.textModelId, persistence: "session", selected: false }, "p3"));
+  });
+
   it("switches a provider off without a provider call and keeps the other provider's fields", async () => {
     mockListProfiles.mockResolvedValueOnce([connectedProfile]).mockResolvedValue([{ ...connectedProfile, openrouterEnabled: false }]);
     mockSaveProfile.mockResolvedValue({ ...connectedProfile, openrouterEnabled: false });
