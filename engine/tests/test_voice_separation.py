@@ -198,6 +198,21 @@ def test_corrupt_or_wrong_sample_count_outputs_are_rejected(tmp_path):
         separation._validate_output(valid, 5, 2, shutil.which("ffprobe"))
 
 
+def test_truncated_pcm_payload_is_rejected_even_when_wav_header_claims_full_length(tmp_path):
+    ffprobe = shutil.which("ffprobe")
+    assert ffprobe is not None
+    truncated = tmp_path / "truncated.wav"
+    with wave.open(str(truncated), "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(separation.MODEL_SAMPLE_RATE)
+        wav.writeframes(np.zeros((separation.MODEL_SAMPLE_RATE, 2), dtype="<i2").tobytes())
+    truncated.write_bytes(truncated.read_bytes()[:-separation.MODEL_SAMPLE_RATE * 2])
+
+    with pytest.raises(separation.VoiceSeparationError, match="PCM data is truncated"):
+        separation._validate_output(truncated, separation.MODEL_SAMPLE_RATE, 2, ffprobe)
+
+
 @pytest.mark.parametrize("duration", [float("nan"), float("inf"), -2.0, 0.0])
 def test_validate_voice_stem_rejects_non_finite_or_non_positive_duration(tmp_path, duration):
     stem = tmp_path / "cached-stem.wav"
