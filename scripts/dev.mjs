@@ -24,6 +24,6 @@ function stop(code = 0) {
   setTimeout(() => process.exit(code), 200).unref();
 }
 
-for (const child of children) child.on("exit", (code) => { if (!stopping && code) stop(code); });
+for (const child of children) child.on("exit", (code) => { if (!stopping) stop(code ?? 0); });
 process.on("SIGINT", () => stop(0));
 process.on("SIGTERM", () => stop(0));
