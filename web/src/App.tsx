@@ -327,7 +327,6 @@ export function App() {
               {workspace && activity ? <WorkspaceProgressIndicator
                 value={activity.remainingClips}
                 isProcessing={activity.isProcessing}
-                label={`Loading progress: ${activityDescription}`}
               /> : null}
             </span>
             <span className="nav-label">{item.label}</span>

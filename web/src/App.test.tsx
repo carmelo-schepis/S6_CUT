@@ -340,8 +340,8 @@ describe("App shell", () => {
     const progress = screen.getByTestId("workspace-work-progress");
     expect(workspace).toHaveAttribute("aria-label", "Workspace");
     expect(workspace).toHaveAccessibleDescription("Loading progress: 4 clips remaining across 1 active job");
-    expect(progress).toHaveAttribute("role", "img");
-    expect(progress).toHaveAttribute("aria-label", "Loading progress: 4 clips remaining across 1 active job");
+    expect(progress).toHaveAttribute("aria-hidden", "true");
+    expect(progress).not.toHaveAttribute("role");
     expect(progress).toHaveAttribute("data-progress-value", "4");
   });
 

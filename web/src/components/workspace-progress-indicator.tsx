@@ -3,7 +3,6 @@ import { useLayoutEffect, useRef } from "react";
 type WorkspaceProgressIndicatorProps = {
   value: number;
   isProcessing: boolean;
-  label: string;
 };
 
 /** The ring's coordinate space: the SVG is 28 units for 28 CSS pixels. */
@@ -32,7 +31,7 @@ function centreInk(text: SVGTextElement) {
   text.setAttribute("y", String(CENTRE + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 / scale));
 }
 
-export function WorkspaceProgressIndicator({ value, isProcessing, label }: WorkspaceProgressIndicatorProps) {
+export function WorkspaceProgressIndicator({ value, isProcessing }: WorkspaceProgressIndicatorProps) {
   const displayValue = Math.max(0, Math.floor(value));
   const text = useRef<SVGTextElement>(null);
   useLayoutEffect(() => {
@@ -47,8 +46,7 @@ export function WorkspaceProgressIndicator({ value, isProcessing, label }: Works
   }, [displayValue]);
   return <span
     className={`nav-work-progress${isProcessing ? " is-processing" : ""}`}
-    role="img"
-    aria-label={label}
+    aria-hidden="true"
     data-testid="workspace-work-progress"
     data-progress-value={displayValue}
     data-digits={Math.min(String(displayValue).length, 3)}
